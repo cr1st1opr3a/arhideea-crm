@@ -1,2 +1,14 @@
 /*
   X-Robots-Tag: noindex, nofollow
+
+/logic.js
+  Cache-Control: no-cache
+
+/tpl/*
+  Cache-Control: no-cache
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
