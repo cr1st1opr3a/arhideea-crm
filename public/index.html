@@ -647,7 +647,7 @@ function renderForm() {
       ${d.moneda === 'RON' ? field('Curs pentru sold (lei/€)', inp('curs', { num: true, ph: 'ex. 5,09' })) : ''}</div>
     ${field('Obiectul anexei', inp('anexa.obiect'))}
     <div class="sub">Tarifele și orele le completezi mai jos, la „Calcul onorariu” (pe ore sau forfetar). Valoarea anexei intră automat în soldul clientului.</div>
-    <div><button class="btn primary" id="dlAnx">Descarcă anexa .docx</button></div>
+    <div>${S.clients.get(d.clientId)?.cadru?.achizitie ? '<span class="sub">Contract în care eu sunt achizitorul – documentele vin de la prestator.</span>' : '<button class="btn primary" id="dlAnx">Descarcă anexa .docx</button>'}</div>
   </div></details>` : ''}
   <details class="card" data-k="gen" ${op('gen', !d.anexa)}><summary>Date generale <span class="sub">${esc(d.nr || '')}</span></summary><div class="bd">
     <div class="grid">
@@ -904,7 +904,7 @@ function bindForm() {
     if (b.id === 'dlCtr') { await downloadContract(); return; }
     if (b.id === 'splitCtr') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Confirmă: mută contractul și plățile într-o ofertă nouă'; return; } await splitContract(); return; }
     if (b.id === 'toCadru') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Confirmă: devine contract-cadru, oferta = Anexa 01'; return; } await toCadru(); return; }
-    if (b.id === 'dlAnx') { flushSave(); try { const c = S.clients.get(d.clientId) || {}; const blob = await renderDocx('anexa', L.dataAnexa(d, c)); await save(fileSafe(`Anexa ${String(d.anexa.nr).padStart(2, '0')} contract cadru ${c.cadru?.nr || ''} ${d.clientNume}`) + '.docx', blob); } catch (er) { toast('Eroare la generarea anexei: ' + er.message, 5000); } return; }
+    if (b.id === 'dlAnx') { flushSave(); try { const c = S.clients.get(d.clientId) || {}; const blob = await renderDocx('anexa', L.dataAnexa(d, c, sett())); await save(fileSafe(`Anexa ${String(d.anexa.nr).padStart(2, '0')} contract cadru ${c.cadru?.nr || ''} ${d.clientNume}`) + '.docx', blob); } catch (er) { toast('Eroare la generarea anexei: ' + er.message, 5000); } return; }
     if (b.id === 'scanGo') { await scanDocs(); return; }
     if (b.id === 'dlPI') { await downloadProjectInfo(); return; }
     if (b.id === 'openCereri') { flushSave(); window.open('cereri.html?o=' + encodeURIComponent(d.id), '_blank'); return; }
@@ -1082,8 +1082,14 @@ function renderOfferPayments() {
 /* -------- documents -------- */
 const tplCache = {};
 async function tpl(name) { if (!tplCache[name]) { const r = await fetch('tpl/' + name + '.json'); if (!r.ok) throw new Error('șablonul ' + name + ' lipsește'); const j = await r.json(); const bin = atob(j.b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); tplCache[name] = u.buffer; } return tplCache[name]; }
+let biaLogo = null;
 async function renderDocx(name, data) {
   const zip = new PizZip(await tpl(name));
+  if (data && data._firma === 'bia' && (name === 'cadru' || name === 'anexa')) { // antet cu sigla BIA
+    if (!biaLogo) biaLogo = new Uint8Array(await (await fetch('img/bia.jpg')).arrayBuffer());
+    zip.file('word/media/image1.jpeg', biaLogo);
+    const h = zip.file('word/header1.xml'); if (h) zip.file('word/header1.xml', h.asText().replace(/cx="914400" cy="277495"/g, 'cx="918750" cy="420000"'));
+  }
   const doc = new window.docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter: () => '' });
   doc.render(data);
   return doc.getZip().generate({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
@@ -1131,15 +1137,14 @@ async function splitContract() {
 async function toCadru() {
   const d = S.draft; const c = S.clients.get(d.clientId);
   if (!c) { toast('Leagă întâi oferta de un client (câmpul Client).', 4000); return; }
-  if (d.firma !== 'arhideea') { toast('Contractul-cadru se generează pe SC Atelier Arhideea SRL – schimbă firma ofertei pe SRL.', 5000); return; }
   const ct = d.contract || {}; const b = ct.ben || {};
   const others = [...S.offers.values()].filter((o) => o.clientId === c.id && o.anexa && o.id !== d.id);
   let nr;
   if (c.cadru?.nr) { nr = String(others.reduce((m, o) => Math.max(m, parseInt(o.anexa.nr, 10) || 0), 0) + 1).padStart(2, '0'); toast('Clientul are deja contractul-cadru nr. ' + c.cadru.nr + ' – oferta devine Anexa ' + nr, 5000); }
   else {
-    if (!ct.nr) { ct.nr = String(sett().nextContract.arhideea); }
+    if (!ct.nr) { ct.nr = String(sett().nextContract[d.firma] || ''); }
     reserveContractNr(d);
-    c.cadru = { nr: String(ct.nr), data: ct.data || d.data || '', domeniu: d.domeniu === 'servicii' ? 'servicii' : 'constructii', serviciiTip: d.serviciiTip || '', obiect: ct.investitie || d.obiectiv || '' };
+    c.cadru = { firma: d.firma, achizitie: !!d.achizitie, nr: String(ct.nr), data: ct.data || d.data || '', domeniu: d.domeniu === 'servicii' ? 'servicii' : 'constructii', serviciiTip: d.serviciiTip || '', obiect: ct.investitie || d.obiectiv || '' };
     nr = '01';
   }
   // datele beneficiarului din contract trec pe fișa clientului, dacă lipsesc acolo
@@ -1741,12 +1746,14 @@ function cadruCard(c) {
   const paid = paidFor((p) => anexe.some((o) => o.id === p.offerId));
   return `<div class="card"><div class="hd">Contract-cadru nr. ${esc(c.cadru.nr || '—')}${c.cadru.data ? ' / ' + esc(L.dataRo(c.cadru.data)) : ''}</div><div class="bd">
     <div class="grid">${field('Nr. contract-cadru', `<input data-cd="nr" value="${esc(c.cadru.nr || '')}">`)}${field('Data', `<input type="date" data-cd="data" value="${esc(c.cadru.data || '')}">`)}
+      ${field('Firma mea', `<select data-cd="firma"><option value="arhideea" ${c.cadru.firma !== 'bia' ? 'selected' : ''}>SC Atelier Arhideea SRL</option><option value="bia" ${c.cadru.firma === 'bia' ? 'selected' : ''}>BIA Oprea Cristian Daniel</option></select>`)}
+      ${field('Rolul meu', `<select data-cd="achizitie"><option value="" ${!c.cadru.achizitie ? 'selected' : ''}>prestator (clientul îmi plătește)</option><option value="1" ${c.cadru.achizitie ? 'selected' : ''}>achizitor (eu plătesc)</option></select>`)}
       ${field('Tip lucrare', `<select data-cd="domeniu"><option value="constructii" ${c.cadru.domeniu !== 'servicii' ? 'selected' : ''}>Proiectare construcții</option><option value="servicii" ${c.cadru.domeniu === 'servicii' ? 'selected' : ''}>Servicii (IT, consultanță, randări…)</option></select>`)}
       ${c.cadru.domeniu === 'servicii' ? field('Tip servicii', `<input data-cd="serviciiTip" list="dlServ" placeholder="ex. Servicii IT" value="${esc(c.cadru.serviciiTip || '')}"><datalist id="dlServ">${L.SERV_TIPURI.map((x) => `<option value="${x}">`).join('')}</datalist>`) + field('Obiect (apare în contract)', `<input data-cd="obiect" placeholder="ex. dezvoltare și mentenanță aplicații" value="${esc(c.cadru.obiect || '')}">`) : ''}</div>
     ${anexe.length ? `<div class="tablebox"><table class="list"><thead><tr><th>Anexa</th><th>Obiect</th><th class="n">Valoare</th><th class="n">Încasat</th><th></th></tr></thead><tbody>
       ${anexe.map((o) => { const v = L.totals(o).prestator; const pd = paidFor((p) => p.offerId === o.id); return `<tr class="click" data-o="${o.id}"><td class="num">${esc(String(o.anexa.nr).padStart(2, '0'))}<div class="sub">${esc(L.dataRo(o.anexa.data))}</div></td><td>${esc(o.anexa.obiect || o.obiectiv)}</td><td class="n">${L.eur(v)}${o.moneda === 'RON' ? '<div class="sub">în lei</div>' : ''}</td><td class="n">${pd ? L.eur(pd) : '—'}</td><td>${pill(o.status)}</td></tr>`; }).join('')}
       </tbody><tfoot><tr><td colspan="2" class="sub">Total anexe</td><td class="n"><b>${L.eur(tot)}</b></td><td class="n">${L.eur(paid)}</td><td></td></tr></tfoot></table></div>` : '<div class="sub">Nicio anexă încă.</div>'}
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="anxNew">+ Anexă nouă</button><button class="btn small" id="cdDl">Descarcă contractul-cadru .docx</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="anxNew">+ Anexă nouă</button>${c.cadru.achizitie ? '<span class="sub">Eu sunt achizitorul – contractul îl emite prestatorul.</span>' : '<button class="btn small" id="cdDl">Descarcă contractul-cadru .docx</button>'}</div>
     <div class="sub">Datele firmei client (CUI, Reg. Com., IBAN, adresă) se iau din „Date client”.</div>
   </div></div>`;
 }
@@ -1754,20 +1761,24 @@ function bindCadru(c) {
   const nb = $('#cdNew'); if (nb) nb.onclick = () => {
     const s = sett();
     const prev = [...S.offers.values()].filter((o) => o.clientId === c.id && o.contract?.nr).sort((a, b) => (b.contract.data || '').localeCompare(a.contract.data || ''))[0];
-    if (prev) { c.cadru = { nr: String(prev.contract.nr), data: prev.contract.data || '' }; write('clients', c.id, c); viewClient(); toast('Am folosit contractul existent nr. ' + prev.contract.nr); return; }
+    if (prev) { c.cadru = { firma: prev.firma || 'arhideea', achizitie: !!prev.achizitie, nr: String(prev.contract.nr), data: prev.contract.data || '' }; write('clients', c.id, c); viewClient(); toast('Am folosit contractul existent nr. ' + prev.contract.nr); return; }
     c.cadru = { nr: String(s.nextContract.arhideea), data: L.ofertaNoua(s).data }; const ns = clean(S.settings); ns.nextContract = { ...s.nextContract, arhideea: s.nextContract.arhideea + 1 }; S.settings = ns; write('settings', 'main', ns); write('clients', c.id, c); viewClient(); };
-  $$('[data-cd]').forEach((el) => (el.onchange = () => { c.cadru[el.dataset.cd] = el.value; write('clients', c.id, c); if (el.dataset.cd === 'domeniu') viewClient(); }));
+  $$('[data-cd]').forEach((el) => (el.onchange = () => {
+    const k = el.dataset.cd; c.cadru[k] = k === 'achizitie' ? !!el.value : el.value; write('clients', c.id, c);
+    if (k === 'firma' || k === 'achizitie') S.offers.forEach((o) => { if (o.clientId === c.id && o.anexa) { if (k === 'firma') o.firma = el.value; else o.achizitie = !!el.value; write('offers', o.id, clean(o)); } });
+    if (k === 'domeniu' || k === 'firma' || k === 'achizitie') viewClient();
+  }));
   const an = $('#anxNew'); if (an) an.onclick = () => {
     const ex = [...S.offers.values()].filter((o) => o.clientId === c.id && o.anexa);
     const nr = String(ex.reduce((m, o) => Math.max(m, parseInt(o.anexa.nr, 10) || 0), 0) + 1).padStart(2, '0');
     const o = L.ofertaNoua(sett(), 'ore');
-    Object.assign(o, { clientId: c.id, clientNume: c.nume, localitate: c.localitate || '', firma: 'arhideea', status: 'contractată', obiectiv: 'Anexa ' + nr + ' la contractul-cadru ' + (c.cadru.nr || ''), moneda: 'EUR', curs: 0,
+    Object.assign(o, { clientId: c.id, clientNume: c.nume, localitate: c.localitate || '', firma: c.cadru.firma || 'arhideea', achizitie: !!c.cadru.achizitie, status: 'contractată', obiectiv: 'Anexa ' + nr + ' la contractul-cadru ' + (c.cadru.nr || ''), moneda: 'EUR', curs: 0,
       domeniu: c.cadru.domeniu === 'servicii' ? 'servicii' : 'constructii', serviciiTip: c.cadru.serviciiTip || '',
       anexa: { nr, data: o.data, obiect: c.cadru.domeniu === 'servicii' ? (c.cadru.obiect || L.servDen(c.cadru.serviciiTip)) + ' – ' : 'Proiectare de arhitectură, consultanță și servicii conexe pentru ' }, ore: [{ den: '', ore: 0, tarif: 45 }], etape: [], note: '', excluse: '', estimari: '' });
     o.tva = { arh: false, rez: false, inst: false };
     S.offers.set(o.id, o); write('offers', o.id, o); go('oferta', o.id);
   };
-  const dl = $('#cdDl'); if (dl) dl.onclick = async () => { try { const blob = await renderDocx('cadru', L.dataCadru(c)); await save(fileSafe('Contract cadru ' + (c.cadru.nr || '') + ' ' + c.nume) + '.docx', blob); } catch (e) { toast('Eroare: ' + e.message, 5000); } };
+  const dl = $('#cdDl'); if (dl) dl.onclick = async () => { try { const blob = await renderDocx('cadru', L.dataCadru(c, sett())); await save(fileSafe('Contract cadru ' + (c.cadru.nr || '') + ' ' + c.nume) + '.docx', blob); } catch (e) { toast('Eroare: ' + e.message, 5000); } };
 }
 
 
@@ -1783,7 +1794,7 @@ function contractRows() {
   S.clients.forEach((c) => {
     if (!c.cadru?.nr) return; const anx = [...S.offers.values()].filter((o) => o.clientId === c.id && o.anexa);
     const m = String(c.cadru.nr).match(/(\d+)/);
-    rows.push({ kind: 'cadru', firma: 'arhideea', nr: String(c.cadru.nr), n: m ? +m[1] : null, an: (c.cadru.data || '').slice(0, 4), data: c.cadru.data || '', client: c.nume, titlu: 'Contract-cadru' + (c.cadru.domeniu === 'servicii' ? ' ' + L.servDen(c.cadru.serviciiTip) + (c.cadru.obiect ? ' (' + c.cadru.obiect + ')' : '') : '') + ' · ' + anx.length + ' anex' + (anx.length === 1 ? 'ă' : 'e'), val: anx.reduce((a, o) => a + (['respinsă', 'ciornă'].includes(o.status) ? 0 : L.arhFinal(o)), 0), ist: false, status: '', href: 'c-' + c.id });
+    rows.push({ kind: 'cadru', firma: c.cadru.firma || 'arhideea', nr: String(c.cadru.nr), n: m ? +m[1] : null, an: (c.cadru.data || '').slice(0, 4), data: c.cadru.data || '', client: c.nume, titlu: (c.cadru.achizitie ? '[achiziție – plătesc eu] ' : '') + 'Contract-cadru' + (c.cadru.domeniu === 'servicii' ? ' ' + L.servDen(c.cadru.serviciiTip) + (c.cadru.obiect ? ' (' + c.cadru.obiect + ')' : '') : '') + ' · ' + anx.length + ' anex' + (anx.length === 1 ? 'ă' : 'e'), val: anx.reduce((a, o) => a + (['respinsă', 'ciornă'].includes(o.status) ? 0 : L.arhFinal(o)), 0), ist: false, status: '', href: 'c-' + c.id });
   });
   return rows;
 }
