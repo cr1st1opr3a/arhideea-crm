@@ -648,7 +648,7 @@ function renderForm() {
       ${d.moneda === 'RON' ? field('Curs pentru sold (lei/€)', inp('curs', { num: true, ph: 'ex. 5,09' })) : ''}</div>
     ${field('Obiectul anexei', inp('anexa.obiect'))}
     <div class="sub">Tarifele și orele le completezi mai jos, la „Calcul onorariu” (pe ore sau forfetar). Valoarea anexei intră automat în soldul clientului.</div>
-    <div>${S.clients.get(d.clientId)?.cadru?.achizitie ? '<span class="sub">Contract în care eu sunt achizitorul – documentele vin de la prestator.</span>' : '<button class="btn primary" id="dlAnx">Descarcă anexa .docx</button>'}</div>
+    <div><button class="btn primary" id="dlAnx">Descarcă anexa .docx</button></div>
   </div></details>` : ''}
   <details class="card" data-k="gen" ${op('gen', !d.anexa)}><summary>Date generale <span class="sub">${esc(d.nr || '')}</span></summary><div class="bd">
     <div class="grid">
@@ -1754,7 +1754,7 @@ function cadruCard(c) {
     ${anexe.length ? `<div class="tablebox"><table class="list"><thead><tr><th>Anexa</th><th>Obiect</th><th class="n">Valoare</th><th class="n">Încasat</th><th></th></tr></thead><tbody>
       ${anexe.map((o) => { const v = L.totals(o).prestator; const pd = paidFor((p) => p.offerId === o.id); return `<tr class="click" data-o="${o.id}"><td class="num">${esc(String(o.anexa.nr).padStart(2, '0'))}<div class="sub">${esc(L.dataRo(o.anexa.data))}</div></td><td>${esc(o.anexa.obiect || o.obiectiv)}</td><td class="n">${L.eur(v)}${o.moneda === 'RON' ? '<div class="sub">în lei</div>' : ''}</td><td class="n">${pd ? L.eur(pd) : '—'}</td><td>${pill(o.status)}</td></tr>`; }).join('')}
       </tbody><tfoot><tr><td colspan="2" class="sub">Total anexe</td><td class="n"><b>${L.eur(tot)}</b></td><td class="n">${L.eur(paid)}</td><td></td></tr></tfoot></table></div>` : '<div class="sub">Nicio anexă încă.</div>'}
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="anxNew">+ Anexă nouă</button>${c.cadru.achizitie ? '<span class="sub">Eu sunt achizitorul – contractul îl emite prestatorul.</span>' : '<button class="btn small" id="cdDl">Descarcă contractul-cadru .docx</button>'}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" id="anxNew">+ Anexă nouă</button><button class="btn small" id="cdDl">Descarcă contractul-cadru .docx</button></div>
     <div class="sub">Datele firmei client (CUI, Reg. Com., IBAN, adresă) se iau din „Date client”.</div>
   </div></div>`;
 }
@@ -1811,10 +1811,9 @@ function ctDocs(href) {
   }
   const c = S.clients.get(id); if (!c?.cadru) return { items: [] };
   const anx = [...S.offers.values()].filter((o) => o.clientId === c.id && o.anexa).sort((a, b) => (parseInt(a.anexa.nr, 10) || 0) - (parseInt(b.anexa.nr, 10) || 0));
-  if (c.cadru.achizitie) return { items: [], open: '#c-' + c.id, openLbl: 'Deschide fișa clientului', note: 'Contract-cadru în care eu sunt achizitorul – contractul și anexele le emite prestatorul, nu se generează aici.', anx };
   const items = [{ key: 'cadru', lbl: 'Contractul-cadru nr. ' + (c.cadru.nr || '—') + (c.cadru.data ? ' din ' + L.dataRo(c.cadru.data) : ''), on: true, make: async () => ({ name: fileSafe('Contract cadru ' + (c.cadru.nr || '') + ' ' + c.nume) + '.docx', blob: await renderDocx('cadru', L.dataCadru(c, sett())) }) }];
   anx.forEach((o, i) => items.push({ key: 'a' + o.id, lbl: 'Anexa ' + String(o.anexa.nr).padStart(2, '0') + (o.anexa.data ? ' din ' + L.dataRo(o.anexa.data) : '') + ' – ' + (o.anexa.obiect || o.obiectiv || '') + ' · ' + L.eur(L.totals(o).prestator), on: i === anx.length - 1, make: async () => ({ name: fileSafe(`Anexa ${String(o.anexa.nr).padStart(2, '0')} contract cadru ${c.cadru.nr || ''} ${c.nume}`) + '.docx', blob: await renderDocx('anexa', L.dataAnexa(o, c, sett())) }) }));
-  return { items, open: '#c-' + c.id, openLbl: 'Deschide fișa clientului (adaugi anexe de acolo)' };
+  return { items, open: '#c-' + c.id, openLbl: 'Deschide fișa clientului (adaugi anexe de acolo)', note: c.cadru.achizitie ? 'Aici eu sunt achizitorul: în documente ' + c.nume + ' apare ca prestator, iar firma mea ca achizitor.' : '' };
 }
 function ctPanel(href) {
   const D = ctDocs(href);

@@ -362,6 +362,17 @@
     }
     return { prestNume: 'SC ATELIER ARHIDEEA SRL', prestDet: 'cu sediul social în mun. Brașov, jud. Brașov, str. Lămâiței nr. 87, înregistrată la Registrul Comerțului sub nr. J08/139/2010, cod unic de înregistrare RO26478085, cont RO60BTRLRONCRT0575508501 deschis la Banca Transilvania, reprezentată prin arh. Oprea Cristian, având funcția de administrator, în calitate de ', prestIban: 'RO60BTRLRONCRT0575508501', prestBanca: 'Banca Transilvania', prestSig: 'S.C. ATELIER ARHIDEEA S.R.L.', _firma: 'arhideea' };
   };
+  /* contract-cadru în care EU sunt achizitorul: clientul devine prestator, firma mea devine achizitor */
+  L.swapRoles = (data, c, settings, firma) => {
+    const P = L.prestCadru(settings, firma); const f = L.firmaDate(settings, firma);
+    const nume = String((c && c.nume) || '').toUpperCase();
+    const det = [c.cnp ? (c.tip === 'PJ' ? 'cod de identificare fiscală ' : 'CNP ') + c.cnp : '', c.regCom ? 'înregistrat la Registrul Comerțului sub nr. ' + c.regCom : '', c.adresa ? 'cu sediul în ' + c.adresa : '', c.iban ? 'cont ' + c.iban + (c.banca ? ' deschis la ' + c.banca : '') : '', c.reprez ? 'reprezentat prin ' + c.reprez : ''].filter(Boolean).join(', ');
+    const me = firma === 'bia'
+      ? ['CIF ' + (f.cif || '51589378'), 'cont ' + P.prestIban + ' – ' + P.prestBanca, 'sediul: ' + (f.sediu || 'mun. Brașov, jud. Brașov, str. Lămâiței'), 'reprezentat prin arh. Oprea Cristian, titular', 'tel. 0721 242312']
+      : ['CUI RO26478085; J08/139/2010', 'cont RO60BTRLRONCRT0575508501 – Banca Transilvania', 'sediul: Brașov, str. Lămâiței nr. 87', 'reprezentată prin arh. Oprea Cristian, administrator', 'tel. 0721 242312'];
+    return { ...data, prestNume: nume, prestDet: (det ? det + ', ' : '') + 'în calitate de ', prestIban: c.iban || '____________________', prestBanca: c.banca || '__________', prestSig: nume,
+      benDen: P.prestNume, benL1: me[0], benL2: me[1], benL3: me[2], benL4: me[3], benL5: me[4], benSig: P.prestSig, _firma: firma };
+  };
   L.dataCadru = (c, settings) => {
     const cd = c.cadru || {};
     const lines = [c.cnp ? (c.tip === 'PJ' ? 'CUI ' : 'CNP ') + c.cnp + (c.regCom ? '; ' + c.regCom : '') : (c.regCom || ''), c.iban || '', c.adresa || '', c.email || '', c.tel || ''].filter(Boolean);
@@ -369,7 +380,8 @@
     const constr = cd.domeniu !== 'servicii'; const sd = L.servDen(cd.serviciiTip);
     const T = constr ? { cadruTitlu: 'CONTRACT CADRU PRESTARE SERVICII DE PROIECTARE', cadruObiect: 'Obiectul contractului este realizarea de catre prestator de servicii de proiectare si consultanta la specialitatea arhitectură pentru obiectivele menționate in anexele la contract, conform Legii nr. 169/2026 privind Codul amenajării teritoriului, urbanismului și construcțiilor și legislației în vigoare.', cadruA: 'să presteze servicii de proiectare şi consultanţã pentru specialitatea arhitecturã cu privire la obiectivele menționate in anexele la contract' }
       : { cadruTitlu: 'CONTRACT CADRU DE PRESTĂRI SERVICII', cadruObiect: 'Obiectul contractului îl constituie prestarea de către prestator de ' + sd + ' (' + (cd.obiect || 'conform anexelor') + '), în condițiile, cu livrabilele, termenele și valorile stabilite prin anexele la contract.', cadruA: 'să presteze ' + sd + ' conform anexelor la contract' };
-    return { ...L.prestCadru(settings, cd.firma || 'arhideea'), constr, ...T, cadruNr: cd.nr || '____', cadruData: cd.data ? L.dataRo(cd.data) : '____', benDen: String(c.nume || '').toUpperCase(), benL1: lines[0], benL2: lines[1], benL3: lines[2], benL4: lines[3], benL5: lines[4], benSig: c.nume || '' };
+    const out = { ...L.prestCadru(settings, cd.firma || 'arhideea'), constr, ...T, cadruNr: cd.nr || '____', cadruData: cd.data ? L.dataRo(cd.data) : '____', benDen: String(c.nume || '').toUpperCase(), benL1: lines[0], benL2: lines[1], benL3: lines[2], benL4: lines[3], benL5: lines[4], benSig: c.nume || '' };
+    return cd.achizitie ? L.swapRoles(out, c, settings, cd.firma || 'arhideea') : out;
   };
   L.dataAnexa = (o, c, settings) => {
     const a = o.anexa || {}; const cd = (c && c.cadru) || {}; const P = L.prestCadru(settings, cd.firma || o.firma || 'arhideea'); const mon = o.moneda === 'RON' ? 'RON' : 'EUR';
@@ -382,13 +394,14 @@
       tot = (o.ore || []).reduce((s, r) => s + n(r.ore) * n(r.tarif), 0);
       oreTot = L.fmt((o.ore || []).reduce((s, r) => s + n(r.ore), 0));
     }
-    return { ...P,
+    const out = { ...P,
       cadruTitlu: cd.domeniu === 'servicii' ? 'CONTRACT CADRU DE PRESTĂRI SERVICII' : 'CONTRACT CADRU PRESTARE SERVICII DE PROIECTARE',
       anexaNr: String(a.nr || '01').padStart(2, '0'), anexaData: L.dataRo(a.data), cadruNr: cd.nr || '____', cadruData: cd.data ? L.dataRo(cd.data) : '',
       obiect: a.obiect || o.obiectiv || '', linii, oreTot, totTxt: L.bani(tot, mon),
       notaPret: mon === 'RON' ? 'Preturile nu contin TVA.' : 'Plata se va face in lei, la cursul BNR din ziua emiterii facturii. Preturile nu contin TVA.',
       benSig: (c && c.nume) || o.clientNume || '',
     };
+    return cd.achizitie ? L.swapRoles(out, c || {}, settings, cd.firma || o.firma || 'arhideea') : out;
   };
 
 
