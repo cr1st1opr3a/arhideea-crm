@@ -622,7 +622,7 @@ function viewEditor() {
   if (S.etabFor !== d.id) { S.etabFor = d.id; S.etab = (['contractată', 'în lucru', 'finalizată'].includes(d.status) || d.anexa) ? 'bani' : 'oferta'; }
   renderForm(); renderSummary();
 }
-const ETAB_OF = { mis: 'oferta', anx: 'oferta', gen: 'oferta', calc: 'oferta', et: 'oferta', txt: 'oferta', fin: 'oferta', ctr: 'contract', cart: 'proiect', cu: 'proiect', pl: 'bani', ch: 'bani', int: 'note' };
+const ETAB_OF = { mis: 'oferta', anx: 'oferta', gen: 'oferta', calc: 'oferta', et: 'oferta', txt: 'oferta', fin: 'oferta', ctr: 'contract', cart: 'proiect', cu: 'proiect', ac: 'proiect', pl: 'bani', ch: 'bani', int: 'note' };
 function renderTabs() {
   const d = S.draft; const nav = $('#etabs'); if (!nav || !d) return;
   const cus = cuFor(d.id); const f = fin(d); const nch = [...S.ch.values()].filter((x) => x.offerId === d.id && !x.recuperat).length;
@@ -711,6 +711,7 @@ function renderForm() {
   ${d.anexa ? '' : cartusCard(op)}
 
   <details class="card" data-k="cu" ${op('cu', true)}><summary>Certificat de urbanism și avize <span class="sub" id="cuSum"></span></summary><div class="bd" id="cuBody"></div></details>
+  ${d.anexa || L.esteServicii(d) ? '' : acCard(d, op)}
 
   ${d.anexa ? '' : `<details class="card" data-k="ctr" ${op('ctr', true)}><summary>Contract <span class="sub">${d.contract?.nr ? 'nr. ' + esc(d.contract.nr) + (d.contract.data ? ' / ' + L.dataRo(d.contract.data) : '') : 'netransformată'}</span></summary><div class="bd" id="ctrBody">${contractEditor()}</div></details>`}
 
@@ -885,13 +886,14 @@ function bindForm() {
     if (el.dataset.p === 'contract.nr') { reserveContractNr(S.draft); if (['ciornă', 'trimisă'].includes(S.draft.status) && S.draft.contract.nr) { S.draft.status = 'contractată'; renderForm(); renderSummary(); } scheduleSave(); }
     if (el.dataset.p === 'contract.ben.tip' || el.dataset.p === 'moneda') { renderForm(); renderSummary(); scheduleSave(); }
     if (el.dataset.p === 'status') renderSummary();
+    if (/^ac\./.test(el.dataset.p) && el.type === 'date') { scheduleSave(); renderForm(); }
     if (/^forfetar\.\d+\.mod$/.test(el.dataset.p)) { const r = getPath(S.draft, el.dataset.p.replace(/\.mod$/, '')); if (r && r.mod === 'ore') { if (!r.ore) r.ore = 10; if (!r.tarif) r.tarif = sett().tarifOrar || 50; } renderForm(); renderSummary(); scheduleSave(); }
   };
   f.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const d = S.draft;
     if (b.dataset.tip) { if (d.tip === b.dataset.tip) return; d.tip = b.dataset.tip; if (!d.ore?.length) d.ore = L.ofertaNoua(sett(), 'ore').ore; if (!d.forfetar?.length) d.forfetar = L.ofertaNoua(sett(), 'forfetar').forfetar; renderForm(); renderSummary(); scheduleSave(); return; }
-    if (b.dataset.add) { const p = b.dataset.add; const arr = getPath(d, p) || []; const proto = { zone: { den: 'Zona ' + (arr.length + 1), mp: 0, arh: sett().tarifArh, rel: 0, exp: 0, rez: sett().tarifRez, inst: sett().tarifInst, cost: sett().costMp }, 'final.zone': { den: 'Zona ' + (arr.length + 1), mp: 0, arh: sett().tarifArh, rel: 0, exp: 0, rez: 0, inst: 0, cost: 0 }, ore: { den: '', ore: 0, tarif: sett().tarifOrar }, forfetar: b.dataset.mod === 'ore' ? { den: 'Supraveghere de șantier', desc: '', mod: 'ore', ore: 10, tarif: sett().tarifOrar, cost: 0, durata: '' } : { den: '', desc: '', cost: 0, durata: '' }, etape: { den: '', desc: '', pct: 0, cond: '', durata: '' } }[p]; arr.push(proto); setPath(d, p, arr); renderForm(); renderSummary(); scheduleSave(); return; }
+    if (b.dataset.add) { const p = b.dataset.add; const arr = getPath(d, p) || []; const proto = { zone: { den: 'Zona ' + (arr.length + 1), mp: 0, arh: sett().tarifArh, rel: 0, exp: 0, rez: sett().tarifRez, inst: sett().tarifInst, cost: sett().costMp }, 'final.zone': { den: 'Zona ' + (arr.length + 1), mp: 0, arh: sett().tarifArh, rel: 0, exp: 0, rez: 0, inst: 0, cost: 0 }, ore: { den: '', ore: 0, tarif: sett().tarifOrar }, forfetar: b.dataset.mod === 'ore' ? { den: 'Supraveghere de șantier', desc: '', mod: 'ore', ore: 10, tarif: sett().tarifOrar, cost: 0, durata: '' } : { den: '', desc: '', cost: 0, durata: '' }, etape: { den: '', desc: '', pct: 0, cond: '', durata: '' }, 'ac.compl': { nr: '', data: todayIso(), termen: '', depus: '', obs: '' } }[p]; arr.push(proto); setPath(d, p, arr); renderForm(); renderSummary(); scheduleSave(); return; }
     if (b.dataset.del) { const ks = b.dataset.del.split('.'); const i = +ks.pop(); getPath(d, ks.join('.')).splice(i, 1); renderForm(); renderSummary(); scheduleSave(); return; }
     if (b.id === 'reNr') { d.nr = L.nrInreg(d.data, seqFor(d.data, d.id)); renderForm(); scheduleSave(); return; }
     if (b.id === 'etStd') { d.etape = clean(d.tip === 'mp' ? L.DEF.etapeMp : L.DEF.etapeAlte); renderForm(); scheduleSave(); return; }
@@ -1467,6 +1469,39 @@ const cuExp0 = (c) => c.dataExpirare || addMonths(c.dataEmitere, c.valabilitateL
 /* valabilitatea curentă: ultima prelungire (dacă există) */
 const plEnd = (c, i) => { const p = c.prelungiri[i]; if (p.panaLa) return p.panaLa; const prev = i ? plEnd(c, i - 1) : cuExp0(c); return addMonths(prev, p.luni); };
 const cuExp = (c) => (c.prelungiri && c.prelungiri.length) ? (plEnd(c, c.prelungiri.length - 1) || cuExp0(c)) : cuExp0(c);
+/* ---- Autorizația de construire: depunere → completări → obținere → CF, ziar, anunț începere ---- */
+const AC_PASI = [['cf', 'Înscrierea autorizației în CF'], ['ziar', 'Anunț în ziar'], ['incPrim', 'Anunț începere lucrări – primărie'], ['incISC', 'Anunț începere lucrări – ISC']];
+function acStage(o) {
+  const a = o?.ac; if (!a?.depus) return null;
+  const zile = -daysTo(a.depus);
+  if (!a.obtinut) {
+    const open = (a.compl || []).filter((x) => !x.depus);
+    if (open.length) { const t = open.map((x) => x.termen).filter(Boolean).sort()[0]; const d = daysTo(t); return { k: 'compl', zile, txt: 'completări de depus' + (t ? (d < 0 ? ' – termen depășit de ' + -d + ' zile' : ' până la ' + L.dataRo(t) + ' (încă ' + d + ' zile)') : ''), sev: d != null && d <= 7 ? 'bad' : 'warn', termen: t }; }
+    return { k: 'analiza', zile, txt: 'în analiză la primărie de ' + zile + ' zile' + ((a.compl || []).length ? ' · ' + a.compl.length + ' completări depuse' : ''), sev: 'info' };
+  }
+  const lipsa = AC_PASI.filter(([k]) => !a[k]);
+  if (lipsa.length) return { k: 'post', zile, txt: 'AC obținută ' + L.dataRo(a.obtinut) + ' · rămâne: ' + lipsa.map(([, l]) => l.replace('Anunț începere lucrări – ', 'începere ')).join(', '), sev: 'info' };
+  return { k: 'gata', zile, txt: 'AC obținută și anunțuri făcute', sev: 'ok' };
+}
+const cuStop = (c) => !!S.offers.get(c.offerId)?.ac?.depus;
+function acCard(d, op) {
+  const a = d.ac || {}; const st = acStage(d);
+  const din = (k, lbl) => field(lbl, `<input type="date" data-p="ac.${k}" value="${esc(a[k] || '')}">`);
+  const tin = (k, lbl, ph) => field(lbl, `<input data-p="ac.${k}" value="${esc(a[k] || '')}" placeholder="${esc(ph || '')}">`);
+  const sum = !a.depus ? 'nedepusă' : st.txt;
+  return `<details class="card" data-k="ac" ${op('ac', !!a.depus)}><summary>Autorizația de construire <span class="sub">${esc(sum)}</span></summary><div class="bd">
+    <div class="grid">${din('depus', 'Depusă la')}${tin('nrInreg', 'Nr. înregistrare cerere', 'ex. 12345')}</div>
+    ${a.depus ? `<div class="sub" style="margin:-4px 0 10px">Depusă acum <b>${-daysTo(a.depus)} zile</b>. Termenul de valabilitate al CU nu mai contează (cererea e depusă în termen) – CU-ul nu mai apare la alerte.</div>` : '<div class="sub" style="margin:-4px 0 10px">Când completezi data depunerii, proiectul apare în Panou la „Autorizații în lucru”.</div>'}
+    ${a.depus ? `<div style="font-weight:600;margin:6px 0">Completări solicitate prin adresă</div>
+    ${(a.compl || []).length ? `<div class="rows"><table class="ed"><thead><tr><th style="width:110px">Adresa nr.</th><th style="width:140px">Primită la</th><th style="width:140px">Termen depunere</th><th style="width:140px">Depuse la</th><th>Ce se cere</th><th></th></tr></thead><tbody>
+      ${(a.compl || []).map((x, i) => `<tr><td><input data-p="ac.compl.${i}.nr" value="${esc(x.nr || '')}"></td><td><input type="date" data-p="ac.compl.${i}.data" value="${esc(x.data || '')}"></td><td><input type="date" data-p="ac.compl.${i}.termen" value="${esc(x.termen || '')}">${!x.depus && x.termen ? `<div class="sub" style="color:${daysTo(x.termen) <= 7 ? 'var(--bad)' : 'inherit'}">${daysTo(x.termen) < 0 ? 'depășit de ' + -daysTo(x.termen) + ' zile' : 'încă ' + daysTo(x.termen) + ' zile'}</div>` : ''}</td><td><input type="date" data-p="ac.compl.${i}.depus" value="${esc(x.depus || '')}"></td><td><textarea data-p="ac.compl.${i}.obs" rows="1">${esc(x.obs || '')}</textarea></td><td><button class="x" data-del="ac.compl.${i}">×</button></td></tr>`).join('')}
+    </tbody></table></div>` : ''}
+    <div style="margin-bottom:12px"><button class="btn small" data-add="ac.compl">+ Adresă de completări</button></div>
+    <div class="grid">${din('obtinut', 'AC obținută la')}${tin('nrAC', 'Nr. AC', 'ex. 245/2027')}</div>` : ''}
+    ${a.obtinut ? `<div style="font-weight:600;margin:6px 0">După obținere</div><div class="grid">${AC_PASI.map(([k, l]) => din(k, l)).join('')}</div>
+      ${AC_PASI.every(([k]) => a[k]) ? '<div class="sub" style="color:var(--ok)">Gata – autorizația nu mai e urmărită în Panou.</div>' : ''}` : ''}
+  </div></details>`;
+}
 const daysTo = (iso) => iso ? Math.round((Date.parse(iso + 'T00:00:00Z') - Date.parse(todayIso() + 'T00:00:00Z')) / 86400000) : null;
 function daysPill(iso) { const d = daysTo(iso); if (d == null) return '<span class="sub">fără dată</span>'; const cls = d < 0 ? 'bad' : d <= 30 ? 'bad' : d <= 60 ? 'warn' : 'ok'; return `<span class="days ${cls}">${d < 0 ? 'expirat de ' + -d + ' zile' : d === 0 ? 'expiră azi' : 'încă ' + d + ' zile'}</span>`; }
 function cuFor(offerId) { return [...S.cu.values()].filter((c) => c.offerId === offerId).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
@@ -1505,7 +1540,7 @@ function cuEditor(c) {
   const st = avStat(c); const exp = cuExp(c);
   const f = (k, lbl, type) => field(lbl, `<input data-cf="${k}" data-cu="${c.id}" ${type ? `type="${type}"` : ''} value="${esc(c[k] ?? '')}">`);
   return `<div class="cubox" data-cubox="${c.id}">
-    <div class="cuhd"><b>CU ${esc(c.nr || 'fără număr')}${c.dataEmitere ? ' / ' + L.dataRo(c.dataEmitere) : ''}</b> ${daysPill(exp)} <span class="sub">${st.ok} din ${st.tot} avize obținute</span>
+    <div class="cuhd"><b>CU ${esc(c.nr || 'fără număr')}${c.dataEmitere ? ' / ' + L.dataRo(c.dataEmitere) : ''}</b> ${cuStop(c) ? '<span class="days ok">AC depusă – termen oprit</span>' : daysPill(exp)} <span class="sub">${st.ok} din ${st.tot} avize obținute</span>
       <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${c.fileKey ? `<a class="btn small" href="/api/files/${encodeURIComponent(c.fileKey)}" target="_blank" rel="noopener">Deschide ${esc(c.fileName || 'fișierul')}</a><button class="btn small" data-cuai="${c.id}">Recitește</button>` : ''}<button class="btn small" data-cuctr="${c.id}">Preia în contract</button><button class="btn small danger" data-cudel="${c.id}">Șterge</button></span></div>
     <div class="grid">${f('nr', 'Nr. CU')}${f('dataEmitere', 'Emis la', 'date')}${f('valabilitateLuni', 'Valabil (luni)')}${field('Expiră la' + (c.prelungiri?.length ? ' (inițial)' : c.dataExpirare ? '' : ' (calculat)'), `<input data-cf="dataExpirare" data-cu="${c.id}" type="date" value="${esc(cuExp0(c))}">`)}${f('emitent', 'Emitent')}</div>
     ${plBlock(c)}
@@ -1610,10 +1645,14 @@ function alerts() {
   const out = [];
   S.cu.forEach((c) => {
     const o = S.offers.get(c.offerId); const who = esc(o?.clientNume || 'Client'); const exp = cuExp(c); const d = daysTo(exp); const st = avStat(c);
+    if (cuStop(c)) return;
     if (d != null && d <= 60) out.push({ sev: d <= 30 ? 'bad' : 'warn', rank: d, href: '#o-' + c.offerId, html: `<b>${who}</b> · CU ${esc(c.nr || '')} ${d < 0 ? 'a expirat acum ' + -d + ' zile' : 'expiră în ' + d + ' zile'} (${esc(L.dataRo(exp))})${st.lipsa.length ? ` · încă ${st.lipsa.length} avize lipsă` : ''}` });
     if ((d == null || d > 60) && st.lipsa.length) out.push({ sev: 'info', rank: 500 + st.lipsa.length, href: '#o-' + c.offerId, html: `<b>${who}</b> · ${st.ok} din ${st.tot} avize obținute; lipsesc: ${esc(st.lipsa.slice(0, 3).map((a) => a.den).join(', '))}${st.lipsa.length > 3 ? ' …' : ''}` });
   });
   S.offers.forEach((o) => {
+    const ac = acStage(o);
+    if (ac && ac.k === 'compl') out.push({ sev: ac.sev === 'bad' ? 'bad' : 'warn', rank: daysTo(ac.termen) ?? 99, href: '#o-' + o.id, html: `<b>${esc(o.clientNume)}</b> · AC: ${esc(ac.txt)}` });
+    if (ac && ac.k === 'post') out.push({ sev: 'info', rank: 400, href: '#o-' + o.id, html: `<b>${esc(o.clientNume)}</b> · ${esc(ac.txt)}` });
     if (o.status === 'trimisă') { const d = -daysTo(o.data); if (d >= 14) out.push({ sev: 'warn', rank: 200 - Math.min(d, 199), href: '#o-' + o.id, html: `<b>${esc(o.clientNume)}</b> · oferta trimisă acum ${d} zile, fără răspuns (${L.eur(L.totals(o).prestator)})` }); }
   });
   { const fx = payFixes(); if (fx.length) out.push({ sev: 'warn', rank: 5, href: '#plati', html: `<b>${fx.length} plăți</b> cu conversie în EUR de corectat (facturi achitate în tranșe)` }); }
@@ -1629,7 +1668,8 @@ function viewDashboard() {
   const active = offers.filter((o) => ['contractată', 'în lucru'].includes(o.status) && !isAch(o));
   const ach = achOpen(); const achTot = ach.reduce((s, x) => s + x.f.rest, 0);
   const rest = [...S.clients.values()].reduce((s, c) => s + clientStats(c).now, 0);
-  const cuSoon = [...S.cu.values()].filter((c) => { const d = daysTo(cuExp(c)); return d != null && d <= 60; }).length;
+  const cuSoon = [...S.cu.values()].filter((c) => { const d = daysTo(cuExp(c)); return !cuStop(c) && d != null && d <= 60; }).length;
+  const acL = [...S.offers.values()].map((o) => ({ o, st: acStage(o) })).filter((x) => x.st && x.st.k !== 'gata');
   const year = todayIso().slice(0, 4);
   const paidYear = paidFor((p) => (p.data || '').startsWith(year) && !payOut(p));
   const recent = offers.filter((o) => o.sursa !== 'excel' || o.status !== 'arhivă').sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
@@ -1641,6 +1681,7 @@ function viewDashboard() {
     <div class="kpi ${rest > 0.5 ? 'bad' : ''}" data-kpi="now"><div class="lbl">De încasat acum</div><div class="val">${L.eur(rest)}</div></div>
     ${ach.length ? `<div class="kpi bad" data-kpi="pay"><div class="lbl">De plătit (achiziții)</div><div class="val">−${L.eur(achTot)}</div><div class="sub">${ach.length} contract${ach.length > 1 ? 'e' : ''} unde plătesc eu</div></div>` : ''}
     ${(() => { const t = chTot([...S.ch.values()]); return (t.RON || t.EUR) ? `<div class="kpi" data-kpi="ch"><div class="lbl">Cheltuieli de recuperat</div><div class="val" style="font-size:22px">${esc(chTotTxt(t))}</div><div class="sub">avansate din contul tău</div></div>` : ''; })()}
+    <div class="kpi ${acL.some((x) => x.st.k === 'compl') ? 'bad' : ''}" data-kpi="ac"><div class="lbl">Autorizații în lucru</div><div class="val">${acL.filter((x) => x.st.k !== 'post').length}</div><div class="sub">${acL.filter((x) => x.st.k === 'compl').length ? acL.filter((x) => x.st.k === 'compl').length + ' cu completări de depus · ' : ''}${acL.filter((x) => x.st.k === 'post').length} obținute, cu pași rămași</div></div>
     <div class="kpi ${cuSoon ? 'bad' : ''}" data-kpi="cu"><div class="lbl">CU care expiră în 60 de zile</div><div class="val">${cuSoon}</div></div>
   </div>
   <div id="kpiDet">${S.kpiOpen ? kpiDetail(S.kpiOpen) : ''}</div>
@@ -1710,8 +1751,14 @@ function kpiDetail(k) {
       l.map((x) => { const o = S.offers.get(x.offerId); const c = S.clients.get(x.clientId); return tr(o ? 'o-' + o.id : c ? 'c-' + c.id : 'clienti', `<td class="num">${L.dataRo(x.data)}</td><td><b>${esc(c?.nume || o?.clientNume || '—')}</b><div class="sub">${esc(o?.obiectiv || '')}</div></td><td>${esc(x.categorie || '')}${x.descriere ? `<div class="sub">${esc(x.descriere)}</div>` : ''}</td><td class="n" data-v="${L.n(x.suma)}">${L.fmt(x.suma, 2)} ${x.moneda === 'EUR' ? '€' : 'lei'}</td><td class="sub">${esc(x.metoda || '')}</td>`); }),
       `<tr><td colspan="3" class="sub">Total</td><td class="n"><b>${esc(chTotTxt(chTot(l)))}</b></td><td></td></tr>`);
   }
+  if (k === 'ac') {
+    const ord = { compl: 0, analiza: 1, post: 2 };
+    const l = [...S.offers.values()].map((o) => ({ o, st: acStage(o) })).filter((x) => x.st && x.st.k !== 'gata').sort((a, b) => ord[a.st.k] - ord[b.st.k] || b.st.zile - a.st.zile);
+    return box('Autorizații de construire în lucru', 'Proiectele cu cererea de AC depusă (tabul Proiect al ofertei), până la anunțul de începere a lucrărilor la primărie și ISC.', '<th>Client / obiectiv</th><th>Depusă la</th><th class="n">Zile</th><th>Stadiu</th>',
+      l.map(({ o, st }) => tr('o-' + o.id, `<td>${cl(o)}</td><td class="num">${L.dataRo(o.ac.depus)}${o.ac.nrInreg ? `<div class="sub">nr. ${esc(o.ac.nrInreg)}</div>` : ''}</td><td class="n" data-v="${st.zile}">${st.zile}</td><td style="${st.k === 'compl' ? 'color:var(--bad)' : ''}">${esc(st.txt)}</td>`)));
+  }
   if (k === 'cu') {
-    const l = [...S.cu.values()].map((c) => ({ c, exp: cuExp(c), st: avStat(c), o: S.offers.get(c.offerId) })).filter((x) => { const d = daysTo(x.exp); return d != null && d <= 60; }).sort((a, b) => (a.exp || '').localeCompare(b.exp || ''));
+    const l = [...S.cu.values()].map((c) => ({ c, exp: cuExp(c), st: avStat(c), o: S.offers.get(c.offerId) })).filter((x) => { const d = daysTo(x.exp); return !cuStop(x.c) && d != null && d <= 60; }).sort((a, b) => (a.exp || '').localeCompare(b.exp || ''));
     return box('CU care expiră în 60 de zile', 'Inclusiv cele deja expirate. Dacă un CU a fost prelungit, folosește „↻ CU prelungit” în ofertă.', '<th>Client</th><th>CU</th><th>Expiră</th><th>Avize</th><th>Lipsesc</th>',
       l.map(({ c, exp, st, o }) => tr('o-' + c.offerId, `<td><b>${esc(o?.clientNume || '—')}</b><div class="sub">${esc(o?.obiectiv || c.scop || '')}</div></td><td class="num">${esc(c.nr || '—')}<div class="sub">${esc(L.dataRo(c.dataEmitere))}</div></td><td>${daysPill(exp)}<div class="sub num">${esc(L.dataRo(exp))}</div></td><td class="num">${st.ok}/${st.tot}</td><td class="sub">${st.lipsa.map((a) => esc(a.den)).join(', ')}</td>`)));
   }
