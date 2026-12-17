@@ -515,11 +515,16 @@ const pill = (s) => `<span class="pill s-${esc(s)}">${esc(s || '—')}</span>`;
 const firmaTag = (f) => `<span class="tag">${f === 'arhideea' ? 'SRL' : 'BIA'}</span>`;
 const tipLbl = { mp: 'pe mp', ore: 'pe ore', forfetar: 'forfetar' };
 function paidFor(filter) { let s = 0; S.payments.forEach((p) => { if (filter(p)) s += L.n(p.sumaEur); }); return s; }
+/* contracte de achiziție: eu sunt achizitorul și plătesc (subcontractori, colaboratori) */
+const isAch = (o) => !!o?.achizitie;
+const payOut = (p) => isAch(S.offers.get(p.offerId));
+function finAch(o) { const due = o.contract?.istoric ? 0 : L.arhFinal(o); const paid = paidFor((p) => p.offerId === o.id); return { due, paid, rest: Math.max(0, due - paid) }; }
+const achOpen = () => [...S.offers.values()].filter((o) => isAch(o) && !['respinsă', 'arhivă'].includes(o.status)).map((o) => ({ o, f: finAch(o) })).filter(({ f }) => f.rest > 0.5);
 const dueOffer = (o) => { if (o.contract?.istoric) return 0; if (o.anexa && ['respinsă', 'ciornă'].includes(o.status)) return 0; return L.arhFinal(o); };
 /* progres realizat (%), din care rezultă suma exigibilă acum */
 const progOf = (o) => (o.progres !== undefined && o.progres !== null && o.progres !== '') ? Math.max(0, Math.min(100, L.n(o.progres))) : (o.anexa ? 100 : null);
 function fin(o) {
-  const contr = L.esteContractata(o) && !o.contract?.istoric;
+  const contr = L.esteContractata(o) && !o.contract?.istoric && !isAch(o);
   const due = contr ? dueOffer(o) : 0;
   const paid = paidFor((p) => p.offerId === o.id);
   const pr = contr ? progOf(o) : null;
@@ -831,6 +836,7 @@ function contractEditor() {
   </div>`}
   ${d.tip === 'mp' && !L.esteServicii(d) ? `<div class="grid">${zs.map((z) => field('Regim înălțime – ' + esc(z.den), `<input data-p="contract.regim.${esc(z.den).replace(/\./g, '·')}" value="${esc((c.regim || {})[z.den] ?? '')}" placeholder="ex. P+1E">`)).join('')}</div>
     ${d.final ? `<label class="check"><input type="checkbox" data-c="contract.dinFinal" ${c.dinFinal ? 'checked' : ''}> Folosește suprafețele din calculul final</label>` : ''}` : ''}
+  <label class="check"><input type="checkbox" data-c="achizitie" ${d.achizitie ? 'checked' : ''}> <b>Contract de achiziție – eu sunt achizitorul și plătesc</b> (servicii cumpărate de la un colaborator / subcontractor; apare în Panou la „De plătit”, nu la încasări)</label>
   <label class="check"><input type="checkbox" data-c="contract.istoric" ${c.istoric ? 'checked' : ''}> Contract vechi, încheiat – nu urmări soldul (plățile nu sunt înregistrate aici)</label>
   ${c.fisier ? `<div class="sub">Preluat din fișierul: <span class="num">${esc(c.fisier)}</span></div>` : ''}
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="dlCtr">Descarcă contractul .docx</button><button class="btn small" id="splitCtr" title="Contractul și plățile lui aparțin altui proiect decât oferta aceasta">Contractul e pentru alt proiect…</button><button class="btn small" id="toCadru" title="Contractul devine contract-cadru pe client, iar oferta aceasta devine Anexa 01">E contract-cadru (cu anexe)…</button><button class="btn small danger" id="ctrDel">Anulează contractul</button></div>`;
@@ -872,7 +878,7 @@ function bindForm() {
   f.onchange = (e) => {
     const el = e.target;
     if (el.dataset.mis) { S.draft.misiuni = { ...(S.draft.misiuni || {}) }; const m = L.MISIUNI.find((x) => x.c === el.dataset.mis); if (el.checked === L.misDefault(S.draft, m)) delete S.draft.misiuni[m.c]; else S.draft.misiuni[m.c] = el.checked; $('#misSum').textContent = misSumTxt(S.draft); scheduleSave(); return; }
-    if (el.dataset.c) { setPath(S.draft, el.dataset.c, el.checked); if (el.dataset.c === 'misOff') { $('#misSum').textContent = misSumTxt(S.draft); } if (el.dataset.c === 'existent' || el.dataset.c === 'contract.dinFinal') renderForm(); liveCalc(); scheduleSave(); }
+    if (el.dataset.c) { setPath(S.draft, el.dataset.c, el.checked); if (el.dataset.c === 'misOff') { $('#misSum').textContent = misSumTxt(S.draft); } if (el.dataset.c === 'existent' || el.dataset.c === 'contract.dinFinal') renderForm(); if (el.dataset.c === 'achizitie') { renderSummary(); scheduleSave(); } liveCalc(); scheduleSave(); }
     if (el.dataset.p === 'firma') { S.draft.tva.arh = el.value === 'arhideea'; renderForm(); renderSummary(); scheduleSave(); }
     if (el.dataset.p === 'domeniu') { if (S.draft.domeniu === 'servicii' && S.etab === 'proiect') S.etab = 'oferta'; renderForm(); renderSummary(); scheduleSave(); return; }
     if (el.dataset.p === 'contract.nr') { reserveContractNr(S.draft); if (['ciornă', 'trimisă'].includes(S.draft.status) && S.draft.contract.nr) { S.draft.status = 'contractată'; renderForm(); renderSummary(); } scheduleSave(); }
@@ -943,7 +949,7 @@ function renderSummary() {
     <span class="mut">Investiție estimată</span><span>${t.inv ? L.eur(t.inv) : '—'}</span>
   </div></div>` : `<div class="sumcard"><h3>${d.tip === 'ore' ? 'Estimare ore' : 'Total livrabile'}</h3><div class="kv">${d.tip === 'ore' ? `<span>Ore estimate</span><span>${L.fmt(t.ore)}</span>` : ''}<span class="tot">Total fără TVA</span><span class="tot">${L.eur(t.total)}</span>${cuTva ? `<span>Cu TVA</span><span>${L.eur(t.totalTva)}</span>` : ''}</div></div>`}
   ${fz ? `<div class="sumcard"><h3>Final vs ofertat</h3><div class="kv"><span>Suprafață reală</span><span>${L.fmt(fz.mp)} mp</span><span>Arh. final</span><span>${L.eur(fz.prestator)}</span><span class="mut">Diferență</span><span style="color:${fz.prestator >= t.prestator ? 'var(--ok)' : 'var(--bad)'}">${(fz.prestator >= t.prestator ? '+' : '') + L.eur(fz.prestator - t.prestator)}</span></div></div>` : ''}
-  <div class="sumcard"><h3>Încasări</h3>${(() => { const f = fin(d); const ph = phasesOf(d); let cum = 0; const chips = ph.map((e) => { cum += e.pct; return { lbl: e.den.split(' (')[0].slice(0, 28), v: Math.round(cum * 100) / 100 }; });
+  ${isAch(d) ? (() => { const f = finAch(d); return `<div class="sumcard"><h3>De plătit (achiziție)</h3><div class="sub" style="margin-bottom:6px">Tu ești achizitorul. Plățile făcute către prestator le înregistrezi în tabul Bani.</div><div class="kv"><span>Valoare contract</span><span>${L.eur(f.due)}</span><span>Plătit</span><span>${L.eur(f.paid)}</span><span class="tot">Rest de plată</span><span class="tot" style="color:var(--bad)">−${L.eur(f.rest)}</span></div></div>`; })() : `<div class="sumcard"><h3>Încasări</h3>${(() => { const f = fin(d); const ph = phasesOf(d); let cum = 0; const chips = ph.map((e) => { cum += e.pct; return { lbl: e.den.split(' (')[0].slice(0, 28), v: Math.round(cum * 100) / 100 }; });
       if (!f.contr) return '<div class="sub">Oferta nu e încă contractată (sau e marcată contract vechi); soldul pornește de la contract.</div>' + `<div class="kv" style="margin-top:6px"><span>Încasat</span><span>${L.eur(f.paid)}</span></div>`;
       return `<div class="sub" style="margin-bottom:6px">Cât din proiect e realizat? Suma exigibilă se calculează din fazele contractului.</div>
       <div class="chips" style="margin-bottom:8px"><button class="chip" data-prog="0" aria-pressed="${f.pr === 0}">0%</button>${chips.map((c) => `<button class="chip" data-prog="${c.v}" aria-pressed="${f.pr === c.v}" title="${esc(c.lbl)}">${L.fmt(c.v)}% · ${esc(c.lbl)}</button>`).join('')}</div>
@@ -952,7 +958,7 @@ function renderSummary() {
       <div class="kv"><span>Valoare contract (fără TVA)${L.onorFix(d) ? ' <span class="sub">· onorariu contractat</span>' : ''}</span><span>${L.eur(f.due)}</span><span>Exigibil (${f.pr == null ? '–' : L.fmt(f.pr) + '%'})</span><span>${L.eur(f.earned)}</span><span>Încasat</span><span>${L.eur(f.paid)}</span>
       <span class="tot">De încasat acum</span><span class="tot" style="color:${f.now > 0.5 ? 'var(--bad)' : 'var(--ok)'}">${L.eur(f.now)}</span><span class="mut">Rest până la final</span><span>${L.eur(f.rest)}</span></div>
       <div style="margin-top:8px"><button class="btn small" id="stmt">Situație plăți pentru client (PDF)</button></div>`; })()}
-    ${Math.abs(sumPct - 100) > 0.01 && (d.etape || []).length ? `<div class="warnline" style="margin-top:6px">Etapele însumează ${L.fmt(sumPct)}%, nu 100%.</div>` : ''}</div>
+    ${Math.abs(sumPct - 100) > 0.01 && (d.etape || []).length ? `<div class="warnline" style="margin-top:6px">Etapele însumează ${L.fmt(sumPct)}%, nu 100%.</div>` : ''}</div>`}
   <div class="actions">
     <button class="btn primary" id="dlOff">Descarcă oferta .docx</button>
     <button class="btn" id="dupOff">Duplică (ofertă nouă pe baza acesteia)</button>
@@ -1207,9 +1213,9 @@ async function scanDocs() {
 /* ---------------- CLIENTS ---------------- */
 function clientStats(c) {
   const offers = [...S.offers.values()].filter((o) => o.clientId === c.id);
-  const contracted = offers.filter(L.esteContractata);
+  const contracted = offers.filter((o) => L.esteContractata(o) && !isAch(o));
   const due = contracted.reduce((s, o) => s + dueOffer(o), 0);
-  const paid = paidFor((p) => p.clientId === c.id);
+  const paid = paidFor((p) => p.clientId === c.id && !payOut(p));
   const fs = offers.map(fin);
   const earned = fs.reduce((s, f) => s + f.earned, 0);
   const paidTracked = fs.filter((f) => f.contr).reduce((s, f) => s + f.paid, 0);
@@ -1316,9 +1322,10 @@ function viewPayments() {
   const years = [...new Set(all.map((p) => (p.data || '').slice(0, 4)).filter(Boolean))].sort().reverse();
   const y = S.f.payYear || 'toți';
   const list = all.filter((p) => y === 'toți' || (p.data || '').startsWith(y));
-  const tot = list.reduce((s, p) => s + L.n(p.sumaEur), 0);
+  const tot = list.filter((p) => !payOut(p)).reduce((s, p) => s + L.n(p.sumaEur), 0);
+  const totOut = list.filter(payOut).reduce((s, p) => s + L.n(p.sumaEur), 0);
   $('#main').innerHTML = `<div class="toolbar"><h2>Plăți <span class="sub">${list.length}</span></h2><select id="pY" class="btn"><option value="toți">Toți anii</option>${years.map((x) => `<option ${x === y ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-  <div class="kpis"><div class="kpi ok"><div class="lbl">Încasat ${y === 'toți' ? 'total' : y}</div><div class="val">${L.eur(tot)}</div></div></div>
+  <div class="kpis"><div class="kpi ok"><div class="lbl">Încasat ${y === 'toți' ? 'total' : y}</div><div class="val">${L.eur(tot)}</div></div>${totOut ? `<div class="kpi"><div class="lbl">Plătit de mine (achiziții)</div><div class="val">−${L.eur(totOut)}</div></div>` : ''}</div>
   ${(() => { const fx = payFixes(); if (!fx.length) return ''; const diff = fx.reduce((a, x) => a + L.n(x.p.sumaEur) - x.ok, 0);
     return `<div class="card" style="margin-bottom:12px;border-color:var(--warn,#b7791f)"><div class="hd">Conversii în EUR de corectat <span class="sub">${fx.length} plăți</span></div><div class="bd">
     <div class="sub" style="margin-bottom:8px">Facturi achitate în mai multe tranșe: la import fiecare tranșă a primit valoarea întregii facturi. Corect: fiecare tranșă primește partea ei din valoarea fără TVA. Încasatul total scade cu ${L.eur(diff)}.</div>
@@ -1326,7 +1333,7 @@ function viewPayments() {
     ${fx.sort((a, b) => (a.p.factura || '').localeCompare(b.p.factura || '') || (a.p.data || '').localeCompare(b.p.data || '')).map((x) => `<tr><td class="num">${L.dataRo(x.p.data)}</td><td>${esc(S.clients.get(x.p.clientId)?.nume || '—')}</td><td class="num">${esc(x.p.factura)} <span class="sub">(${x.n} tranșe)</span></td><td class="n">${L.fmt(x.p.suma, 2)} lei</td><td class="n" style="text-decoration:line-through;color:var(--muted)">${L.eur(x.p.sumaEur)}</td><td class="n"><b>${L.eur(x.ok)}</b></td></tr>`).join('')}
     </tbody></table></div><button class="btn primary" id="payFix" style="margin-top:10px">Corectează aceste ${fx.length} plăți</button></div></div>`; })()}
   ${list.length ? `<div class="tablebox"><table class="list"><thead><tr><th>Data</th><th>Client</th><th class="n">Sumă</th><th class="n">EUR</th><th>Metodă</th><th>Descriere</th><th></th></tr></thead><tbody>
-  ${list.sort((a, b) => (b.data || '').localeCompare(a.data || '')).map((p) => { const c = S.clients.get(p.clientId); return `<tr><td class="num">${L.dataRo(p.data)}</td><td>${c ? `<a href="#c-${c.id}">${esc(c.nume)}</a>` : '—'}</td><td class="n">${L.fmt(p.suma)} ${esc(p.moneda)}</td><td class="n">${L.eur(p.sumaEur)}</td><td>${esc(p.metoda)}</td><td>${esc(p.descriere)}</td><td><button class="x" data-delpay="${p.id}">×</button></td></tr>`; }).join('')}
+  ${list.sort((a, b) => (b.data || '').localeCompare(a.data || '')).map((p) => { const c = S.clients.get(p.clientId); return `<tr><td class="num">${L.dataRo(p.data)}</td><td>${c ? `<a href="#c-${c.id}">${esc(c.nume)}</a>` : '—'}${payOut(p) ? ' <span class="pill s-respinsă">plătit de mine</span>' : ''}</td><td class="n">${L.fmt(p.suma)} ${esc(p.moneda)}</td><td class="n">${L.eur(p.sumaEur)}</td><td>${esc(p.metoda)}</td><td>${esc(p.descriere)}</td><td><button class="x" data-delpay="${p.id}">×</button></td></tr>`; }).join('')}
   </tbody></table></div>` : `<div class="empty">Încă nu ai înregistrat plăți aici. Le adaugi din fișa clientului sau din ofertă (secțiunea „Plăți”).<br>Plățile vechi din Excel le găsești în „Note interne” la fiecare ofertă.</div>`}`;
   $('#pY').onchange = (e) => { S.f.payYear = e.target.value; viewPayments(); };
   const pf = $('#payFix'); if (pf) pf.onclick = async () => { pf.disabled = true; const fx = payFixes(); await Promise.all(fx.map(({ p, ok }) => { p.sumaEur = ok; p.descriere = String(p.descriere || '').replace(/(lei fără TVA)(?! – tranșă)/, '$1 – tranșă, EUR proporțional'); S.payments.set(p.id, p); return write('payments', p.id, p); })); toast(fx.length + ' plăți corectate'); viewPayments(); };
@@ -1613,11 +1620,12 @@ function viewDashboard() {
   const al = alerts();
   const offers = [...S.offers.values()];
   const waiting = offers.filter((o) => o.status === 'trimisă');
-  const active = offers.filter((o) => ['contractată', 'în lucru'].includes(o.status));
+  const active = offers.filter((o) => ['contractată', 'în lucru'].includes(o.status) && !isAch(o));
+  const ach = achOpen(); const achTot = ach.reduce((s, x) => s + x.f.rest, 0);
   const rest = [...S.clients.values()].reduce((s, c) => s + clientStats(c).now, 0);
   const cuSoon = [...S.cu.values()].filter((c) => { const d = daysTo(cuExp(c)); return d != null && d <= 60; }).length;
   const year = todayIso().slice(0, 4);
-  const paidYear = paidFor((p) => (p.data || '').startsWith(year));
+  const paidYear = paidFor((p) => (p.data || '').startsWith(year) && !payOut(p));
   const recent = offers.filter((o) => o.sursa !== 'excel' || o.status !== 'arhivă').sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
   $('#main').innerHTML = `<div class="toolbar"><h2>Panou</h2><span class="sub">${esc(L.dataLunga(todayIso()))}</span></div>
   <div class="kpis">
@@ -1625,6 +1633,7 @@ function viewDashboard() {
     <div class="kpi" data-kpi="active"><div class="lbl">Contracte active</div><div class="val">${active.length}</div></div>
     <div class="kpi ok" data-kpi="paid"><div class="lbl">Încasat în ${year}</div><div class="val">${L.eur(paidYear)}</div></div>
     <div class="kpi ${rest > 0.5 ? 'bad' : ''}" data-kpi="now"><div class="lbl">De încasat acum</div><div class="val">${L.eur(rest)}</div></div>
+    ${ach.length ? `<div class="kpi bad" data-kpi="pay"><div class="lbl">De plătit (achiziții)</div><div class="val">−${L.eur(achTot)}</div><div class="sub">${ach.length} contract${ach.length > 1 ? 'e' : ''} unde plătesc eu</div></div>` : ''}
     ${(() => { const t = chTot([...S.ch.values()]); return (t.RON || t.EUR) ? `<div class="kpi" data-kpi="ch"><div class="lbl">Cheltuieli de recuperat</div><div class="val" style="font-size:22px">${esc(chTotTxt(t))}</div><div class="sub">avansate din contul tău</div></div>` : ''; })()}
     <div class="kpi ${cuSoon ? 'bad' : ''}" data-kpi="cu"><div class="lbl">CU care expiră în 60 de zile</div><div class="val">${cuSoon}</div></div>
   </div>
@@ -1657,14 +1666,14 @@ function kpiDetail(k) {
       `<tr><td colspan="3" class="sub">Total</td><td class="n"><b>${L.eur(tot)}</b></td></tr>`);
   }
   if (k === 'active') {
-    const l = offers.filter((o) => ['contractată', 'în lucru'].includes(o.status)).map((o) => ({ o, f: fin(o) })).sort((a, b) => b.f.rest - a.f.rest);
+    const l = offers.filter((o) => ['contractată', 'în lucru'].includes(o.status) && !isAch(o)).map((o) => ({ o, f: fin(o) })).sort((a, b) => b.f.rest - a.f.rest);
     const t = l.reduce((a, { f }) => ({ due: a.due + f.due, paid: a.paid + f.paid, now: a.now + f.now, rest: a.rest + f.rest }), { due: 0, paid: 0, now: 0, rest: 0 });
     return box('Contracte active', 'Oferte cu status „contractată” sau „în lucru”, inclusiv anexele la contractele-cadru. Contractele marcate „vechi (istoric)” nu intră în sold.', '<th>Client / obiectiv</th><th>Contract</th><th class="n">Valoare</th><th class="n">Realizat</th><th class="n">Încasat</th><th class="n">De încasat acum</th><th class="n">Rest contract</th>',
       l.map(({ o, f }) => tr('o-' + o.id, `<td>${cl(o)}</td><td class="num">${esc(o.contract?.nr || (o.anexa ? 'cadru ' + (S.clients.get(o.clientId)?.cadru?.nr || '') : '—'))}${o.contract?.istoric ? '<div class="sub">istoric</div>' : ''}</td><td class="n" data-v="${f.due}">${L.eur(f.due)}</td><td class="n" data-v="${f.pr ?? -1}">${f.pr == null ? '<span class="sub">nesetat</span>' : L.fmt(f.pr) + '%'}</td><td class="n" data-v="${f.paid}">${L.eur(f.paid)}</td><td class="n" data-v="${f.now}" style="color:${f.now > 0.5 ? 'var(--bad)' : 'inherit'}">${L.eur(f.now)}</td><td class="n" data-v="${f.rest}">${L.eur(f.rest)}</td>`)),
       `<tr><td colspan="2" class="sub">Total</td><td class="n"><b>${L.eur(t.due)}</b></td><td></td><td class="n"><b>${L.eur(t.paid)}</b></td><td class="n"><b>${L.eur(t.now)}</b></td><td class="n"><b>${L.eur(t.rest)}</b></td></tr>`);
   }
   if (k === 'paid') {
-    const l = [...S.payments.values()].filter((p) => (p.data || '').startsWith(year)).sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+    const l = [...S.payments.values()].filter((p) => (p.data || '').startsWith(year) && !payOut(p)).sort((a, b) => (b.data || '').localeCompare(a.data || ''));
     const tot = l.reduce((s, p) => s + L.n(p.sumaEur), 0);
     const byM = {}; l.forEach((p) => { const m = (p.data || '').slice(5, 7); byM[m] = (byM[m] || 0) + L.n(p.sumaEur); });
     const LUNI = ['ian', 'feb', 'mar', 'apr', 'mai', 'iun', 'iul', 'aug', 'sep', 'oct', 'noi', 'dec'];
@@ -1682,6 +1691,12 @@ function kpiDetail(k) {
       '<th>Client / obiectiv</th><th class="n">Valoare</th><th class="n">Realizat</th><th class="n">Exigibil</th><th class="n">Încasat</th><th class="n">De încasat acum</th>',
       l.map(({ o, f }) => tr('o-' + o.id, `<td>${cl(o)}</td><td class="n" data-v="${f.due}">${L.eur(f.due)}</td><td class="n" data-v="${f.pr}">${L.fmt(f.pr)}%</td><td class="n" data-v="${f.earned}">${L.eur(f.earned)}</td><td class="n" data-v="${f.paid}">${L.eur(f.paid)}</td><td class="n" data-v="${f.now}" style="color:var(--bad)"><b>${L.eur(f.now)}</b></td>`)),
       `<tr><td colspan="5" class="sub">Total</td><td class="n"><b>${L.eur(tot)}</b></td></tr>`);
+  }
+  if (k === 'pay') {
+    const l = achOpen().sort((a, b) => b.f.rest - a.f.rest); const tot = l.reduce((s, x) => s + x.f.rest, 0);
+    return box('De plătit (achiziții)', 'Contracte în care tu ești achizitorul (servicii cumpărate de la colaboratori / subcontractori). Plățile făcute le înregistrezi în ofertă, tabul Bani – scad din sumă.', '<th>Prestator / obiectiv</th><th>Contract</th><th class="n">Valoare</th><th class="n">Plătit</th><th class="n">Rest de plată</th>',
+      l.map(({ o, f }) => tr('o-' + o.id, `<td>${cl(o)}</td><td class="num">${esc(o.contract?.nr || '—')}${o.contract?.data ? `<div class="sub">${L.dataRo(o.contract.data)}</div>` : ''}</td><td class="n" data-v="${f.due}">${L.eur(f.due)}${o.moneda === 'RON' && o.tip === 'forfetar' ? `<div class="sub">${L.fmt((o.forfetar || []).reduce((s, r) => s + L.forfCost(r), 0))} lei</div>` : ''}</td><td class="n" data-v="${f.paid}">${L.eur(f.paid)}</td><td class="n" data-v="${f.rest}" style="color:var(--bad)"><b>−${L.eur(f.rest)}</b></td>`)),
+      `<tr><td colspan="4" class="sub">Total</td><td class="n" style="color:var(--bad)"><b>−${L.eur(tot)}</b></td></tr>`);
   }
   if (k === 'ch') {
     const l = [...S.ch.values()].filter((x) => !x.recuperat).sort((a, b) => (a.data || '').localeCompare(b.data || ''));
@@ -1763,7 +1778,7 @@ function contractRows() {
     if (!o.contract?.nr || o.anexa) return;
     const nrs = String(o.contract.nr).trim(); const m = nrs.match(/(\d+)/); const y = (nrs.match(/\/(\d{4})/) || [])[1] || (o.contract.data || o.data || '').slice(0, 4);
     const late = o.data && o.contract.data && (new Date(o.data) - new Date(o.contract.data)) / 864e5 > 30;
-    rows.push({ late, odata: o.data, kind: 'c', firma: o.firma, nr: nrs, n: m ? +m[1] : null, an: y, data: o.contract.data || '', client: o.clientNume || S.clients.get(o.clientId)?.nume || '', titlu: o.contract.investitie || o.obiectiv || '', val: L.arhFinal(o), ist: !!o.contract.istoric, status: o.status, href: 'o-' + o.id, file: o.contract.fisier || '' });
+    rows.push({ late, odata: o.data, kind: 'c', firma: o.firma, nr: nrs, n: m ? +m[1] : null, an: y, data: o.contract.data || '', client: o.clientNume || S.clients.get(o.clientId)?.nume || '', titlu: (o.achizitie ? '[achiziție – plătesc eu] ' : '') + (o.contract.investitie || o.obiectiv || ''), val: L.arhFinal(o), ist: !!o.contract.istoric, status: o.status, href: 'o-' + o.id, file: o.contract.fisier || '' });
   });
   S.clients.forEach((c) => {
     if (!c.cadru?.nr) return; const anx = [...S.offers.values()].filter((o) => o.clientId === c.id && o.anexa);
