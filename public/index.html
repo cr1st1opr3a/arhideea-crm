@@ -711,7 +711,7 @@ function renderForm() {
   ${d.anexa ? '' : cartusCard(op)}
 
   <details class="card" data-k="cu" ${op('cu', true)}><summary>Certificat de urbanism și avize <span class="sub" id="cuSum"></span></summary><div class="bd" id="cuBody"></div></details>
-  ${d.anexa || L.esteServicii(d) ? '' : acCard(d, op)}
+  ${acCard(d, op)}
 
   ${d.anexa ? '' : `<details class="card" data-k="ctr" ${op('ctr', true)}><summary>Contract <span class="sub">${d.contract?.nr ? 'nr. ' + esc(d.contract.nr) + (d.contract.data ? ' / ' + L.dataRo(d.contract.data) : '') : 'netransformată'}</span></summary><div class="bd" id="ctrBody">${contractEditor()}</div></details>`}
 
