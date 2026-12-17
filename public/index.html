@@ -283,6 +283,7 @@ nav.subtabs button[aria-current="true"] .sub{color:color-mix(in srgb,#fff 70%,tr
 @media (max-width:640px){.stickhd .ehead h2{font-size:19px}.kpi .val{font-size:23px}nav.tabs{width:auto}}
 .toast{border-radius:99px;padding:11px 18px;background:var(--dark);color:#fff}
 #btnUndo svg{flex:none}
+tr.ctsel td{background:var(--sunk)}tr.ctdet:hover td{background:var(--sunk)}
 @media (max-width:760px){#btnUndo{padding:8px 11px}#btnUndo span{display:none}}
 </style>
 </head>
@@ -1798,6 +1799,46 @@ function contractRows() {
   });
   return rows;
 }
+/* ---- descărcare documente din lista de contracte (contract, ofertă, contract-cadru, anexe) ---- */
+function ctDocs(href) {
+  const [k, id] = [href.slice(0, 1), href.slice(2)];
+  if (k === 'o') {
+    const o = S.offers.get(id); if (!o) return { items: [] };
+    const sv = L.esteServicii(o); const items = [];
+    if (!o.achizitie) items.push({ key: 'ctr', lbl: (sv ? 'Contract de servicii' : 'Contract de proiectare') + ' nr. ' + (o.contract?.nr || '—'), on: true, make: async () => ({ name: fileSafe(`${sv ? 'Contract servicii' : 'Contract proiectare'} ${o.contract?.nr || ''} ${o.clientNume} ${sv ? '' : o.localitate || ''}`) + '.docx', blob: await renderDocx(sv ? 'servicii' : 'contract', L.dataContract(o, sett())) }) });
+    items.push({ key: 'off', lbl: 'Oferta ' + (o.nr || '') + (o.data ? ' din ' + L.dataRo(o.data) : ''), on: false, make: async () => ({ name: fileSafe(`Oferta pentru servicii de proiectare ${o.clientNume} ${o.localitate || ''}`) + '.docx', blob: await renderDocx('oferta', L.dataOferta(o, sett())) }) });
+    return { items, open: '#o-' + o.id, openLbl: 'Deschide oferta', note: o.achizitie ? 'Contract în care eu sunt achizitorul – contractul îl emite prestatorul; aici poți descărca doar oferta (dacă există).' : '' };
+  }
+  const c = S.clients.get(id); if (!c?.cadru) return { items: [] };
+  const anx = [...S.offers.values()].filter((o) => o.clientId === c.id && o.anexa).sort((a, b) => (parseInt(a.anexa.nr, 10) || 0) - (parseInt(b.anexa.nr, 10) || 0));
+  if (c.cadru.achizitie) return { items: [], open: '#c-' + c.id, openLbl: 'Deschide fișa clientului', note: 'Contract-cadru în care eu sunt achizitorul – contractul și anexele le emite prestatorul, nu se generează aici.', anx };
+  const items = [{ key: 'cadru', lbl: 'Contractul-cadru nr. ' + (c.cadru.nr || '—') + (c.cadru.data ? ' din ' + L.dataRo(c.cadru.data) : ''), on: true, make: async () => ({ name: fileSafe('Contract cadru ' + (c.cadru.nr || '') + ' ' + c.nume) + '.docx', blob: await renderDocx('cadru', L.dataCadru(c, sett())) }) }];
+  anx.forEach((o, i) => items.push({ key: 'a' + o.id, lbl: 'Anexa ' + String(o.anexa.nr).padStart(2, '0') + (o.anexa.data ? ' din ' + L.dataRo(o.anexa.data) : '') + ' – ' + (o.anexa.obiect || o.obiectiv || '') + ' · ' + L.eur(L.totals(o).prestator), on: i === anx.length - 1, make: async () => ({ name: fileSafe(`Anexa ${String(o.anexa.nr).padStart(2, '0')} contract cadru ${c.cadru.nr || ''} ${c.nume}`) + '.docx', blob: await renderDocx('anexa', L.dataAnexa(o, c, sett())) }) }));
+  return { items, open: '#c-' + c.id, openLbl: 'Deschide fișa clientului (adaugi anexe de acolo)' };
+}
+function ctPanel(href) {
+  const D = ctDocs(href);
+  return `<tr class="ctdet"><td colspan="7" style="background:var(--sunk);padding:14px 16px">
+    ${D.note ? `<div class="sub" style="margin-bottom:8px">${esc(D.note)}</div>` : ''}
+    ${D.items.length ? `<div class="sub" style="margin-bottom:6px">Bifează ce vrei să descarci:</div>${D.items.map((it) => `<label class="check" style="display:flex;margin:4px 0"><input type="checkbox" data-ctdoc="${esc(it.key)}" ${it.on ? 'checked' : ''}> ${esc(it.lbl)}</label>`).join('')}` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${D.items.length ? '<button class="btn primary small" id="ctDl">Descarcă selectate</button>' : ''}${D.open ? `<a class="btn small" href="${D.open}">${esc(D.openLbl)}</a>` : ''}<span class="sub" id="ctDlMsg" style="align-self:center"></span></div>
+  </td></tr>`;
+}
+async function ctDownload(href) {
+  const D = ctDocs(href); const sel = D.items.filter((it) => $(`[data-ctdoc="${CSS.escape(it.key)}"]`)?.checked);
+  if (!sel.length) { toast('Bifează cel puțin un document'); return; }
+  const msg = $('#ctDlMsg'); if (msg) msg.textContent = 'Generez…';
+  try {
+    const files = []; for (const it of sel) files.push(await it.make());
+    if (files.length === 1) { await save(files[0].name, files[0].blob); }
+    else { // mai multe documente → o singură arhivă .zip
+      const z = new PizZip(); for (const f of files) z.file(f.name, await f.blob.arrayBuffer());
+      const [k, id] = [href.slice(0, 1), href.slice(2)]; const who = k === 'c' ? 'Contract cadru ' + (S.clients.get(id)?.cadru?.nr || '') + ' ' + (S.clients.get(id)?.nume || '') : 'Contract ' + (S.offers.get(id)?.contract?.nr || '') + ' ' + (S.offers.get(id)?.clientNume || '');
+      await save(fileSafe(who) + '.zip', z.generate({ type: 'blob', mimeType: 'application/zip' }));
+    }
+    if (msg) msg.textContent = files.length === 1 ? '' : files.length + ' documente într-o arhivă .zip';
+  } catch (e) { if (msg) msg.textContent = ''; toast('Eroare la generare: ' + e.message, 5000); console.error(e); }
+}
 function viewContracts() {
   if (S.sync) return viewSync();
   const f = S.ctF = S.ctF || { firma: 'arhideea', an: 'toți' };
@@ -1821,7 +1862,7 @@ function viewContracts() {
   const dups = list.filter((r) => r.n != null && cnt[key(r)] > 1);
   const lates = all.filter((r) => r.late && !(S.settings?.lateOk || []).includes(r.href));
   const s = sett();
-  $('#main').innerHTML = `<div class="ehead"><h2>Contracte</h2><span class="sub">${list.length} din ${all.length}</span></div>
+  $('#main').innerHTML = `<div class="ehead"><h2>Contracte</h2><span class="sub">${list.length} din ${all.length} · click pe un contract ca să descarci contractul, anexele sau oferta</span></div>
   <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
     <div class="chips">${[['arhideea', 'SRL'], ['bia', 'BIA'], ['toate', 'Ambele']].map(([v, l]) => `<button class="chip" data-ctf="${v}" aria-pressed="${f.firma === v}">${l}</button>`).join('')}</div>
     <select id="ctAn" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font:inherit"><option value="toți">toți anii</option>${ani.map((a) => `<option ${f.an === a ? 'selected' : ''}>${a}</option>`).join('')}</select>
@@ -1843,7 +1884,15 @@ function viewContracts() {
   $$('[data-ctf]').forEach((b) => (b.onclick = () => { f.firma = b.dataset.ctf; viewContracts(); }));
   $('#ctAn').onchange = (e) => { f.an = e.target.value; viewContracts(); };
   $('#ctSync').onchange = async (e) => { const fl = e.target.files[0]; if (!fl) return; try { S.sync = planSync(readRegistryXlsx(await fl.arrayBuffer())); viewSync(); } catch (er) { toast('Nu am putut citi fișierul: ' + er.message, 5000); } };
-  $$('tr[data-href]').forEach((r) => (r.onclick = () => { location.hash = r.dataset.href; }));
+  // click pe contract → panou cu documentele de descărcat (sub rând)
+  $$('#main table.list tr[data-href]').forEach((r) => (r.onclick = (e) => {
+    if (e.target.closest('a,button,input,label')) return;
+    const open = S.ctOpen === r.dataset.href; $$('#main tr.ctdet').forEach((x) => x.remove()); $$('#main tr.ctsel').forEach((x) => x.classList.remove('ctsel'));
+    if (open) { S.ctOpen = ''; return; }
+    S.ctOpen = r.dataset.href; r.classList.add('ctsel'); r.insertAdjacentHTML('afterend', ctPanel(r.dataset.href));
+    const b = $('#ctDl'); if (b) b.onclick = () => ctDownload(r.dataset.href);
+  }));
+  { const r = S.ctOpen && $(`#main table.list tr[data-href="${CSS.escape(S.ctOpen)}"]`); if (r) { r.classList.add('ctsel'); r.insertAdjacentHTML('afterend', ctPanel(S.ctOpen)); const b = $('#ctDl'); if (b) b.onclick = () => ctDownload(S.ctOpen); } }
   $$('[data-lateok]').forEach((b) => (b.onclick = () => { const ns = clean(S.settings || {}); ns.lateOk = [...new Set([...(ns.lateOk || []), b.dataset.lateok])]; S.settings = ns; write('settings', 'main', ns); viewContracts(); }));
 }
 
