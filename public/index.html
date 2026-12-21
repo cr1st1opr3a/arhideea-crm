@@ -1509,8 +1509,9 @@ const avStat = (c) => { const a = c.avize || []; const ok = a.filter((x) => x.ob
 const cuTimers = {};
 function saveCu(c) { S.cu.set(c.id, c); clearTimeout(cuTimers[c.id]); cuTimers[c.id] = setTimeout(() => write('cu', c.id, c), 700); updateBadge(); }
 
-const CU_PROMPT = `Documentul atașat este un Certificat de urbanism (CU) emis în România. Extrage datele în acest format JSON:
-{"nr":"numărul certificatului","dataEmitere":"AAAA-LL-ZZ","valabilitateLuni":număr de luni de valabilitate (convertește din zile/ani dacă e cazul),"dataExpirare":"AAAA-LL-ZZ doar dacă e scrisă explicit, altfel șir gol","emitent":"autoritatea emitentă","solicitant":"","scop":"scopul emiterii / denumirea lucrării","amplasament":"adresa imobilului","cf":"număr carte funciară","nrCad":"număr cadastral sau topografic","suprafataTeren":"suprafața terenului în mp, doar numărul (ex. 691), sau șir gol","regim":"pe scurt, regimul tehnic relevant (POT, CUT, regim de înălțime, retrageri) într-un rând","avize":[{"den":"denumirea avizului / acordului / studiului cerut","categorie":"utilități | mediu | securitate și sănătate | cultură | alte avize | studii | documente"}]}
+const CU_HEAD = `Documentul atașat este un Certificat de urbanism (CU) emis în România. Extrage datele în acest format JSON:
+{"model":"vechi sau nou","nr":"numărul certificatului","dataEmitere":"AAAA-LL-ZZ","valabilitateLuni":număr de luni de valabilitate (convertește din zile/ani dacă e cazul),"dataExpirare":"AAAA-LL-ZZ doar dacă e scrisă explicit, altfel șir gol","emitent":"autoritatea emitentă","solicitant":"","scop":"scopul emiterii / denumirea lucrării","amplasament":"adresa imobilului","cf":"număr carte funciară","nrCad":"număr cadastral sau topografic","suprafataTeren":"suprafața terenului în mp, doar numărul (ex. 691), sau șir gol","regim":"pe scurt, regimul tehnic relevant (POT, CUT, regim de înălțime, retrageri) într-un rând","avize":[{"den":"denumirea avizului / acordului / studiului cerut","categorie":"utilități | mediu | securitate și sănătate | cultură | alte avize | studii | documente"}]}`;
+const CU_OLD = `MODELUL VECHI (formularul după Legea nr. 50/1991 / Legea 350/2001: are capitolele „1. Regimul juridic”, „2. Regimul economic”, „3. Regimul tehnic” și secțiunea „4. Certificatul de urbanism poate fi utilizat…” / „Documentele necesare pentru autorizare”):
 În "avize" pune TOATE elementele pe care certificatul le cere pentru obținerea autorizației, parcurgând integral secțiunea „Documentele necesare pentru autorizare” (inclusiv anexele și pagina a doua), în ordinea din document:
 - documente: dovada titlului asupra imobilului / extras CF, dovada înregistrării proiectului la Ordinul Arhitecților din România (dovada OAR), documentația cadastrală, punctul de vedere / actul autorității de mediu, dovezi de plată cerute, orice alt document enumerat;
 - documentația tehnică (D.T.): fiecare componentă cerută separat – DTAC / DTOE / DTAD, memoriile pe specialități (arhitectură, structură, instalații: sanitare, termice, electrice, gaze etc.), planșele cerute, expertize și verificări de proiect cerute;
@@ -1518,15 +1519,18 @@ const CU_PROMPT = `Documentul atașat este un Certificat de urbanism (CU) emis �
 - avize privind securitatea la incendiu, protecția civilă, sănătatea populației; actul administrativ al autorității de mediu;
 - avize / acorduri specifice (cultură, drumuri, aviație, apărare, rețele, circulație, ISU, ANIF, Apele Române etc.);
 - studii de specialitate (geotehnic, topografic vizat OCPI, energetic / sisteme alternative, însorire, impact, trafic etc.).
-Include atât elementele marcate (bifate, subliniate, completate de mână), cât și pe cele tipărite ca obligatorii fără căsuță de bifat; exclude DOAR elementele care au o căsuță de bifat lăsată goală sau care sunt tăiate. Nu include taxele (doar dacă e cerută explicit o dovadă de plată ca document). Folosește denumirea scurtă din document (ex. „Memoriu instalații”, „Dovada OAR”), fără duplicate. Pune doar ce scrie în document.
-
-MODELUL NOU de CU (formularul F_CU_07_0, Legea nr. 169/2026, Ordinul nr. 975/2026 – capitole numerotate 1–13: 1. În vederea realizării obiectivului, 2. Referințe și temei, 3. Imobilul, 4. Regimul juridic, 5. Regimul economic, 6. Regimul tehnic, 7. Regimul de modificare a documentației de urbanism, 8. Avize PUD/PUZ, 9. Avize în vederea emiterii autorizației, 10. Studii de specialitate, 11. Anexe, 12. Valabilitate, 13. Semnături). Dacă documentul are acest model:
+Include atât elementele marcate (bifate, subliniate, completate de mână), cât și pe cele tipărite ca obligatorii fără căsuță de bifat; exclude DOAR elementele care au o căsuță de bifat lăsată goală sau care sunt tăiate. Nu include taxele (doar dacă e cerută explicit o dovadă de plată ca document). Folosește denumirea scurtă din document (ex. „Memoriu instalații”, „Dovada OAR”), fără duplicate. Pune doar ce scrie în document.`;
+const CU_NEW = `MODELUL NOU de CU (formularul F_CU_07_0, Legea nr. 169/2026, Ordinul nr. 975/2026 – capitole numerotate 1–13: 1. În vederea realizării obiectivului, 2. Referințe și temei, 3. Imobilul, 4. Regimul juridic, 5. Regimul economic, 6. Regimul tehnic, 7. Regimul de modificare a documentației de urbanism, 8. Avize PUD/PUZ, 9. Avize în vederea emiterii autorizației, 10. Studii de specialitate, 11. Anexe, 12. Valabilitate, 13. Semnături):
 - "nr" = „Nr. înregistrare” din caseta de antet (de obicei scris de mână), iar "dataEmitere" = „Data” din aceeași casetă (scrisă de mână). NU folosi numărul/data cererii din capitolul 2, data ștampilei sau data transmiterii.
 - "valabilitateLuni" din capitolul 12; "scop" din capitolul 1 (adaugă „(desființare)” doar dacă e bifat DESFIINȚARE); "solicitant" din capitolul 2; "amplasament" din capitolul 3 (localitate, stradă, nr.); "cf" și "nrCad" din capitolul 3; "suprafataTeren" din regimul economic („teren de … mp”) sau din CF; "regim" din „Condiții” de la capitolul 6 (POT, CUT, regim de înălțime / hmax, aliniere, retrageri).
 - "avize": capitolul 8 DOAR dacă obiectivul e condiționat de PUD/PUZ (căsuțele bifate); capitolul 9 (9.1 și 9.2, inclusiv grila de utilități și „Alte avize”) și capitolul 10 – DOAR elementele cu căsuța bifată [x]; o căsuță goală înseamnă că NU se cere. „Acord unic” și „instituțiile din SNAOPSN” doar dacă sunt bifate. Elementele repetate în grilă (ex. „salubritate aviz/contract” de două ori) apar o singură dată. Avizele condiționate („dacă este cazul”) se trec cu această mențiune în denumire.
 - Capitolul 11 (Anexe – extras GIS, plan de încadrare) NU sunt avize.
 - Modelul nou nu mai are lista „Documentele necesare pentru autorizare”: parcurge capitolul 6 (Regimul tehnic, inclusiv notele și secțiunea „Pentru branșamente”) și pune la "documente" / "studii" fiecare cerință formulată ca document de prezentat la autorizare (ex. „se va prezenta acord notarial…”, „plan de încadrare în zonă emis de OCPI”, „plan de situație vizat OCPI”, „devizul general”, „verificarea tehnică a proiectelor”, „aviz Comisia de circulație”, „proiect de refacere a sistemelor rutiere”, „studiu privind sistemele alternative de înaltă eficiență”). NU pune regulile de proiectare (POT, retrageri, materiale) și nici obligațiile de după emiterea autorizației (anunț, panou, intabulare, recepție).
 - Adaugă întotdeauna, la "documente", documentele standard ale cererii de AC (Legea nr. 169/2026), dacă nu apar deja: „Extras CF actualizat”, „Dovada OAR”, „DTAC”; „DTOE” dacă documentul spune că organizarea de șantier se autorizează împreună cu lucrările de bază.`;
+const cuPrompt = (m) => m === 'vechi' ? CU_HEAD + '\nDocumentul este pe MODELUL VECHI; pune "model":"vechi".\n' + CU_OLD
+  : m === 'nou' ? CU_HEAD + '\nDocumentul este pe MODELUL NOU; pune "model":"nou".\n' + CU_NEW
+  : CU_HEAD + '\nMai întâi stabilește pe ce model e documentul și pune rezultatul în "model": „nou” dacă are formularul F_CU_07_0 / trimiteri la Legea nr. 169/2026 și capitolele numerotate 1–13 (cu „9. Avize / acorduri în vederea emiterii autorizației”, „10. Studii de specialitate”, „12. Valabilitate”); altfel „vechi”. Aplică NUMAI regulile modelului găsit.\n\n' + CU_OLD + '\n\n' + CU_NEW;
+
 
 async function uploadFile(file) {
   const fd = new FormData(); fd.append('file', file);
@@ -1540,7 +1544,7 @@ function renderCuCard() {
   $('#cuSum').textContent = sum;
   box.innerHTML = `
   <div class="scanbox"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Încarcă un certificat de urbanism</b><span class="sub">PDF sau poză; citesc numărul, valabilitatea și avizele cerute</span></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="file" id="cuFile" accept="application/pdf,image/*"><button class="btn small primary" id="cuUp">Încarcă și citește</button><button class="btn small" id="cuManual">Adaugă CU fără fișier</button><span class="sub" id="cuMsg"></span></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="file" id="cuFile" accept="application/pdf,image/*"><select id="cuModel" title="Modelul certificatului" style="width:auto"><option value="auto">Model CU: recunoaștere automată</option><option value="nou">Model nou (F_CU_07_0, Legea 169/2026)</option><option value="vechi">Model vechi (Legea 50/1991)</option></select><button class="btn small primary" id="cuUp">Încarcă și citește</button><button class="btn small" id="cuManual">Adaugă CU fără fișier</button><span class="sub" id="cuMsg"></span></div></div>
   ${list.map((c) => cuEditor(c)).join('')}`;
   bindCu(box);
 }
@@ -1548,7 +1552,7 @@ function cuEditor(c) {
   const st = avStat(c); const exp = cuExp(c);
   const f = (k, lbl, type) => field(lbl, `<input data-cf="${k}" data-cu="${c.id}" ${type ? `type="${type}"` : ''} value="${esc(c[k] ?? '')}">`);
   return `<div class="cubox" data-cubox="${c.id}">
-    <div class="cuhd"><b>CU ${esc(c.nr || 'fără număr')}${c.dataEmitere ? ' / ' + L.dataRo(c.dataEmitere) : ''}</b> ${cuStop(c) ? '<span class="days ok">AC depusă – termen oprit</span>' : daysPill(exp)} <span class="sub">${st.ok} din ${st.tot} avize obținute</span>
+    <div class="cuhd"><b>CU ${esc(c.nr || 'fără număr')}${c.dataEmitere ? ' / ' + L.dataRo(c.dataEmitere) : ''}</b>${c.model ? ` <span class="sub">model ${esc(c.model)}</span>` : ''} ${cuStop(c) ? '<span class="days ok">AC depusă – termen oprit</span>' : daysPill(exp)} <span class="sub">${st.ok} din ${st.tot} avize obținute</span>
       <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">${c.fileKey ? `<a class="btn small" href="/api/files/${encodeURIComponent(c.fileKey)}" target="_blank" rel="noopener">Deschide ${esc(c.fileName || 'fișierul')}</a><button class="btn small" data-cuai="${c.id}">Recitește</button>` : ''}<button class="btn small" data-cuctr="${c.id}">Preia în contract</button><button class="btn small danger" data-cudel="${c.id}">Șterge</button></span></div>
     <div class="grid">${f('nr', 'Nr. CU')}${f('dataEmitere', 'Emis la', 'date')}${f('valabilitateLuni', 'Valabil (luni)')}${field('Expiră la' + (c.prelungiri?.length ? ' (inițial)' : c.dataExpirare ? '' : ' (calculat)'), `<input data-cf="dataExpirare" data-cu="${c.id}" type="date" value="${esc(cuExp0(c))}">`)}${f('emitent', 'Emitent')}</div>
     ${plBlock(c)}
@@ -1627,7 +1631,8 @@ async function readCu(c, msg) {
   if (!c?.fileKey) return;
   msg.textContent = 'Citesc certificatul… (10–30 secunde)';
   try {
-    const r = await api('POST', 'ai', { prompt: CU_PROMPT, fileKeys: [c.fileKey] });
+    const m0 = $('#cuModel')?.value || 'auto'; const r = await api('POST', 'ai', { prompt: cuPrompt(m0 !== 'auto' ? m0 : (c.model || 'auto')), fileKeys: [c.fileKey] });
+    if (r.model === 'nou' || r.model === 'vechi') c.model = r.model;
     ['nr', 'dataEmitere', 'emitent', 'solicitant', 'scop', 'amplasament', 'cf', 'nrCad', 'suprafataTeren', 'regim'].forEach((k) => { if (r[k]) c[k] = String(r[k]).trim(); });
     if (L.n(r.valabilitateLuni)) c.valabilitateLuni = L.n(r.valabilitateLuni);
     if (r.dataExpirare) { c.dataExpirare = r.dataExpirare; c._expAuto = false; }
