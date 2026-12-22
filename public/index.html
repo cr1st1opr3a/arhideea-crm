@@ -1361,15 +1361,40 @@ function regClient(r) {
   }
   regCache.set(k, best ? best.id : null); return best;
 }
+/* registrul din Excel + contractele din platformă care lipsesc din el, pe firme */
+function regRowsFor(firma) {
+  const reg = S.registru.filter((r) => r.firma === firma);
+  const have = new Set(reg.map((r) => r.n).filter((n) => n != null));
+  const extra = contractRows().filter((x) => x.firma === firma && x.n != null && x.n < 1000 && !have.has(x.n)).map((x) => {
+    const o = x.kind === 'c' ? S.offers.get(x.href.slice(2)) : null;
+    return { firma, _crm: true, href: x.href, beneficiar: x.client, obiect: x.titlu, adresa: o ? [o.localitate, o.contract?.amplasament].filter(Boolean)[0] || '' : '', nrProiect: x.nr.includes('/') ? x.nr : x.nr + (x.an ? '/' + x.an : ''), contract: x.data ? L.dataRo(x.data) : '', dovadaOar: '', ofertat: x.val ? L.eur(x.val) : '', incasat: '', rez: o?.proiect?.rez || '', inst: o?.proiect?.inst || '', n: x.n, an: x.an };
+  });
+  return [...reg, ...extra].sort((a, b) => (b.n ?? -1) - (a.n ?? -1) || String(b.an).localeCompare(String(a.an)));
+}
 function viewRegistry() {
   regCache.clear();
-  const q = norm(S.regQ);
-  const list = S.registru.filter((r) => !q || norm([r.beneficiar, r.obiect, r.adresa, r.nrProiect, r.contract, r.rez, r.inst].join(' ')).includes(q));
-  $('#main').innerHTML = `<div class="toolbar"><h2>Registru proiecte <span class="sub">${list.length} din ${S.registru.length} · din „Clienti Arhideea.xlsx”</span></h2><input id="rQ" class="btn" style="min-width:240px" placeholder="Caută în registru…" value="${esc(S.regQ)}"></div>
-  ${S.registru.length ? `<div class="tablebox"><table class="list"><thead><tr><th>Beneficiar</th><th>Obiect</th><th>Adresă</th><th>Nr. proiect</th><th>Contract</th><th>Dovadă OAR</th><th>Rez. / Inst.</th><th>În CRM</th></tr></thead><tbody>
-  ${list.map((r) => `<tr><td><b>${esc(r.beneficiar)}</b> <span class="tag">${r.firma === 'arhideea' ? 'SRL' : 'BIA'}</span></td><td>${esc(r.obiect)}</td><td>${esc(r.adresa)}</td><td class="num">${esc(r.nrProiect)}</td><td>${esc(r.contract)}</td><td class="num">${esc(r.dovadaOar)}</td><td class="sub">${esc([r.rez, r.inst].filter(Boolean).join(' / '))}</td><td>${(() => { const c = regClient(r); if (c) { const n = [...S.offers.values()].filter((o) => o.clientId === c.id).length; return `<a href="#c-${c.id}">${esc(c.nume)}</a><div class="sub">${n} ofert${n === 1 ? 'ă' : 'e'}</div>`; } return `<button class="btn small" data-regnew="${S.registru.indexOf(r)}">+ Client</button>`; })()}</td></tr>`).join('')}
+  const F = S.regF || 'arhideea'; const q = norm(S.regQ);
+  const all = regRowsFor(F); S.regRows = all;
+  const list = all.filter((r) => !q || norm([r.beneficiar, r.obiect, r.adresa, r.nrProiect, r.contract, r.rez, r.inst].join(' ')).includes(q));
+  const nNew = all.filter((r) => r._crm).length;
+  $('#main').innerHTML = `<div class="toolbar"><h2>Registru proiecte <span class="sub">${list.length} din ${all.length}${nNew ? ` · ${nNew} contracte din platformă care nu sunt încă în „Clienti Arhideea.xlsx”` : ''}</span></h2>
+    <div class="seg"><button data-regf="arhideea" aria-pressed="${F === 'arhideea'}">ARHIDEEA (SRL)</button><button data-regf="bia" aria-pressed="${F === 'bia'}">BIA OCD</button></div>
+    <input id="rQ" class="btn" style="min-width:220px" placeholder="Caută în registru…" value="${esc(S.regQ)}">
+    <button class="btn small" id="regXls">Descarcă foaia ${F === 'bia' ? 'BIA OCD' : 'ARHIDEEA'} .xlsx</button></div>
+  ${S.registru.length ? `<div class="tablebox"><table class="list"><thead><tr><th>Nr. proiect</th><th>Beneficiar</th><th>Obiect</th><th>Adresă</th><th>Contract</th><th>Dovadă OAR</th><th>Rez. / Inst.</th><th>În CRM</th></tr></thead><tbody>
+  ${list.map((r) => { const idx = all.indexOf(r); if (r._crm) return `<tr class="click" data-href="${r.href}" style="background:var(--accent-soft)"><td class="num" data-v="${r.n}"><b>${esc(r.nrProiect)}</b></td><td><b>${esc(r.beneficiar)}</b></td><td>${esc(r.obiect)}</td><td>${esc(r.adresa)}</td><td>${esc(r.contract)}</td><td></td><td class="sub">${esc([r.rez, r.inst].filter(Boolean).join(' / '))}</td><td><span class="pill s-contractată">nou din platformă</span></td></tr>`;
+    const c = regClient(r);
+    return `<tr><td class="num" data-v="${r.n ?? ''}"><b>${esc(r.nrProiect)}</b></td><td><b>${esc(r.beneficiar)}</b></td><td>${esc(r.obiect)}</td><td>${esc(r.adresa)}</td><td>${esc(r.contract)}</td><td class="num">${esc(r.dovadaOar)}</td><td class="sub">${esc([r.rez, r.inst].filter(Boolean).join(' / '))}</td><td>${c ? `<a href="#c-${c.id}">${esc(c.nume)}</a>` : `<button class="btn small" data-regnew="${idx}">+ Client</button>`}</td></tr>`; }).join('')}
   </tbody></table></div>` : '<div class="empty">Registrul se încarcă…</div>'}`;
-  $$('[data-regnew]').forEach((b) => (b.onclick = () => { const r = S.registru[+b.dataset.regnew]; const c = { id: L.uid('c_'), nume: r.beneficiar, tip: /\b(srl|sa)\b/i.test(r.beneficiar) ? 'PJ' : 'PF', localitate: r.adresa || '', adresa: '', tel: '', email: '', note: [r.nrProiect && 'Proiect ' + r.nrProiect, r.obiect].filter(Boolean).join(' · '), sursa: 'registru' }; S.clients.set(c.id, c); write('clients', c.id, c); toast('Client creat din registru'); go('client', c.id); }));
+  $$('[data-regf]').forEach((b) => (b.onclick = () => { S.regF = b.dataset.regf; viewRegistry(); }));
+  $$('tr[data-href]').forEach((r) => (r.onclick = () => { location.hash = r.dataset.href; }));
+  $('#regXls').onclick = async () => {
+    const rows = all.map((r) => ({ 'BENEFICIAR': r.beneficiar, 'OBIECT': r.obiect, 'ADRESA': r.adresa, 'NR. PROIECT': r.nrProiect, 'DOVADA OAR': r.dovadaOar, 'CONTRACT': r.contract, 'OFERTAT': r.ofertat, 'INCASAT': r.incasat, 'REZISTENTA': r.rez, 'INSTALATII': r.inst, 'SURSA': r._crm ? 'nou din platformă' : '' }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), F === 'bia' ? 'BIA OCD' : 'ARHIDEEA');
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    await save(`Registru proiecte ${F === 'bia' ? 'BIA OCD' : 'ARHIDEEA'} ${todayIso()}.xlsx`, new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  };
+  $$('[data-regnew]').forEach((b) => (b.onclick = () => { const r = S.regRows[+b.dataset.regnew]; const c = { id: L.uid('c_'), nume: r.beneficiar, tip: /\b(srl|sa)\b/i.test(r.beneficiar) ? 'PJ' : 'PF', localitate: r.adresa || '', adresa: '', tel: '', email: '', note: [r.nrProiect && 'Proiect ' + r.nrProiect, r.obiect].filter(Boolean).join(' · '), sursa: 'registru' }; S.clients.set(c.id, c); write('clients', c.id, c); toast('Client creat din registru'); go('client', c.id); }));
   $('#rQ').oninput = (e) => { S.regQ = e.target.value; const pos = e.target.selectionStart; viewRegistry(); const i = $('#rQ'); i.focus(); i.setSelectionRange(pos, pos); };
 }
 
